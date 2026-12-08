@@ -2,6 +2,7 @@ package com.github.tvbox.osc.player.render;
 
 import android.content.Context;
 import android.graphics.Bitmap;
+import android.graphics.ColorMatrix;
 import android.graphics.PixelFormat;
 import android.util.AttributeSet;
 import android.view.SurfaceHolder;
@@ -9,6 +10,7 @@ import android.view.SurfaceView;
 import android.view.View;
 
 import androidx.annotation.NonNull;
+import androidx.annotation.Nullable;
 
 import xyz.doikki.videoplayer.player.AbstractPlayer;
 import xyz.doikki.videoplayer.render.IRenderView;
@@ -45,6 +47,16 @@ public class SurfaceRenderView extends SurfaceView implements IRenderView, Surfa
         if (holder.getSurface() != null && holder.getSurface().isValid()) {
             player.setDisplay(holder);
         }
+    }
+
+    /**
+     * SurfaceView 不支持 ColorFilter，画面增强在 Surface 渲染下无效。
+     *
+     * @param matrix 忽略
+     */
+    @Override
+    public void applyColorMatrix(@Nullable ColorMatrix matrix) {
+        // Surface 层无法套 ColorMatrix，由 PlayerHelper 在增强开启时强制 Texture。
     }
 
     @Override

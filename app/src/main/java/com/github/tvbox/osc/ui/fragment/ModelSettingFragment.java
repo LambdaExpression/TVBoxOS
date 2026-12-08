@@ -38,6 +38,7 @@ import com.github.tvbox.osc.ui.dialog.BackupDialog;
 import com.github.tvbox.osc.ui.dialog.DanmuApiDialog;
 import com.github.tvbox.osc.ui.dialog.SearchRemoteTvDialog;
 import com.github.tvbox.osc.ui.dialog.SelectDialog;
+import com.github.tvbox.osc.ui.dialog.VideoColorDialog;
 import com.github.tvbox.osc.ui.dialog.XWalkInitDialog;
 import com.github.tvbox.osc.util.DanmuHelper;
 import com.github.tvbox.osc.util.FastClickCheckUtil;
@@ -47,6 +48,7 @@ import com.github.tvbox.osc.util.HistoryHelper;
 import com.github.tvbox.osc.util.LOG;
 import com.github.tvbox.osc.util.OkGoHelper;
 import com.github.tvbox.osc.util.PlayerHelper;
+import com.github.tvbox.osc.util.VideoColorHelper;
 import xyz.doikki.videoplayer.exo.ExoMediaSourceHelper;
 import com.github.tvbox.osc.viewmodel.SourceViewModel;
 import com.lzy.okgo.OkGo;
@@ -84,6 +86,8 @@ public class ModelSettingFragment extends BaseLazyFragment {
     private TextView tvParseWebView;
     private TextView tvPlay;
     private TextView tvRender;
+    /** 画面增强当前模式文案。 */
+    private TextView tvVideoColor;
     private TextView tvScale;
     private TextView tvApi;
     private TextView tvConfigUpdate;
@@ -151,6 +155,7 @@ public class ModelSettingFragment extends BaseLazyFragment {
         tvMediaCodec = findViewById(R.id.tvMediaCodec);
         tvPlay = findViewById(R.id.tvPlay);
         tvRender = findViewById(R.id.tvRenderType);
+        tvVideoColor = findViewById(R.id.tvVideoColor);
         tvScale = findViewById(R.id.tvScaleType);
         llApi = findViewById(R.id.llApi);
         llApiHistory = findViewById(R.id.llApiHistory);
@@ -186,6 +191,9 @@ public class ModelSettingFragment extends BaseLazyFragment {
         tvScale.setText(PlayerHelper.getScaleName(Hawk.get(HawkConfig.PLAY_SCALE, 0)));
         tvPlay.setText(PlayerHelper.getPlayerName(Hawk.get(HawkConfig.PLAY_TYPE, 2)));
         tvRender.setText(PlayerHelper.getRenderName(Hawk.get(HawkConfig.PLAY_RENDER, 0)));
+        if (tvVideoColor != null) {
+            tvVideoColor.setText(VideoColorHelper.modeName(VideoColorHelper.currentMode()));
+        }
         tvIjkCachePlay.setText(Hawk.get(HawkConfig.IJK_CACHE_PLAY, false) ? "开启" : "关闭");
         if (tvExoCachePlay != null) {
             tvExoCachePlay.setText(HawkConfig.exoCachePlayEnabled() ? "开启" : "关闭");
@@ -649,6 +657,16 @@ public class ModelSettingFragment extends BaseLazyFragment {
                 dialog.show();
             }
         });
+        View llVideoColor = findViewById(R.id.llVideoColor);
+        if (llVideoColor != null) {
+            llVideoColor.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    FastClickCheckUtil.check(v);
+                    openVideoColorSetting();
+                }
+            });
+        }
         findViewById(R.id.llHomeRec).setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
@@ -1103,6 +1121,85 @@ public class ModelSettingFragment extends BaseLazyFragment {
                 });
             }
         }, "exo-cache-clear").start();
+    }
+
+    /**
+     * 打开画面增强模式选择；选「自定义」再进参数调节对话框。
+     * 下次进入播放页经 PlayerHelper.updateCfg 生效。
+     */
+    private void openVideoColorSetting() {
+        List<Integer> modes = VideoColorHelper.modes();
+        int current = VideoColorHelper.currentMode();
+        int defaultPos = 0;
+        ArrayList<Integer> positions = new ArrayList<>();
+        for (int i = 0; i < modes.size(); i++) {
+            positions.add(i);
+            if (modes.get(i) == current) {
+                defaultPos = i;
+            }
+        }
+        SelectDialog<Integer> dialog = new SelectDialog<>(mActivity);
+        dialog.setTip("请选择画面增强");
+        // 已选自定义时列表点同一项不会回调，用底部按钮再进调节
+        dialog.setAction("自定义调节", new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                FastClickCheckUtil.check(v);
+                VideoColorHelper.setMode(VideoColorHelper.MODE_CUSTOM);
+                if (tvVideoColor != null) {
+                    tvVideoColor.setText(VideoColorHelper.modeName(VideoColorHelper.MODE_CUSTOM));
+                }
+                dialog.dismiss();
+                openVideoColorCustomDialog();
+            }
+        });
+        dialog.setAdapter(new SelectDialogAdapter.SelectDialogInterface<Integer>() {
+            @Override
+            public void click(Integer value, int pos) {
+                if (value == null || pos < 0 || pos >= modes.size()) {
+                    return;
+                }
+                int mode = modes.get(pos);
+                VideoColorHelper.setMode(mode);
+                if (tvVideoColor != null) {
+                    tvVideoColor.setText(VideoColorHelper.modeName(mode));
+                }
+                if (mode == VideoColorHelper.MODE_CUSTOM) {
+                    dialog.dismiss();
+                    openVideoColorCustomDialog();
+                }
+            }
+
+            @Override
+            public String getDisplay(Integer val) {
+                if (val == null || val < 0 || val >= modes.size()) {
+                    return VideoColorHelper.modeName(VideoColorHelper.MODE_DEFAULT);
+                }
+                return VideoColorHelper.modeName(modes.get(val));
+            }
+        }, new DiffUtil.ItemCallback<Integer>() {
+            @Override
+            public boolean areItemsTheSame(@NonNull @NotNull Integer oldItem, @NonNull @NotNull Integer newItem) {
+                return oldItem.intValue() == newItem.intValue();
+            }
+
+            @Override
+            public boolean areContentsTheSame(@NonNull @NotNull Integer oldItem, @NonNull @NotNull Integer newItem) {
+                return oldItem.intValue() == newItem.intValue();
+            }
+        }, positions, defaultPos);
+        dialog.show();
+    }
+
+    /** 打开自定义亮度/对比度/饱和度/色温调节。 */
+    private void openVideoColorCustomDialog() {
+        VideoColorDialog colorDialog = new VideoColorDialog(mActivity);
+        colorDialog.setOnChangedListener(() -> {
+            if (tvVideoColor != null) {
+                tvVideoColor.setText(VideoColorHelper.modeName(VideoColorHelper.MODE_CUSTOM));
+            }
+        });
+        colorDialog.show();
     }
 
     /**

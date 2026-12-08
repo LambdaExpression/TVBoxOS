@@ -3,6 +3,8 @@ package xyz.doikki.videoplayer.render;
 import android.annotation.SuppressLint;
 import android.content.Context;
 import android.graphics.Bitmap;
+import android.graphics.ColorMatrix;
+import android.graphics.ColorMatrixColorFilter;
 import android.graphics.SurfaceTexture;
 import android.view.Surface;
 import android.view.TextureView;
@@ -36,6 +38,20 @@ public class TextureRenderView extends TextureView implements IRenderView, Textu
         this.mMediaPlayer = player;
         if (mSurface != null) {
             player.setSurface(mSurface);
+        }
+    }
+
+    /**
+     * 用 ColorFilter 改画面亮度/对比度等。null 清掉滤镜。
+     *
+     * @param matrix 颜色矩阵，可为 null
+     */
+    @Override
+    public void applyColorMatrix(@Nullable ColorMatrix matrix) {
+        if (matrix == null) {
+            setColorFilter(null);
+        } else {
+            setColorFilter(new ColorMatrixColorFilter(matrix));
         }
     }
 

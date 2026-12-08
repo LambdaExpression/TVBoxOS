@@ -46,6 +46,10 @@ public class PlayerHelper {
             e.printStackTrace();
         }
         if(forcePlayerType>=0)playerType = forcePlayerType;
+        // 画面增强依赖 TextureView ColorFilter，非默认时强制 Texture，避免 Surface 下无效果
+        if (VideoColorHelper.isEnhancementEnabled()) {
+            renderType = 0;
+        }
         IJKCode codec = ApiConfig.get().getIJKCodec(ijkCode);
         PlayerFactory playerFactory;
         if (playerType == 1) {
@@ -88,6 +92,7 @@ public class PlayerHelper {
             videoView.setPlayerFactory(playerFactory);
             videoView.setRenderViewFactory(renderViewFactory);
             videoView.setScreenScaleType(scale);
+            videoView.setColorMatrix(VideoColorHelper.currentMatrix());
         }
     }
 
@@ -121,6 +126,9 @@ public class PlayerHelper {
             playerFactory = ExoMediaPlayerFactory.create();
         }
         int renderType = Hawk.get(HawkConfig.PLAY_RENDER, 0);
+        if (VideoColorHelper.isEnhancementEnabled()) {
+            renderType = 0;
+        }
         RenderViewFactory renderViewFactory = null;
         switch (renderType) {
             case 0:
@@ -133,6 +141,7 @@ public class PlayerHelper {
         }
         videoView.setPlayerFactory(playerFactory);
         videoView.setRenderViewFactory(renderViewFactory);
+        videoView.setColorMatrix(VideoColorHelper.currentMatrix());
     }
 
 

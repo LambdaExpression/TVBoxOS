@@ -30,6 +30,16 @@ public class HawkConfig {
     public static final String PLAY_TYPE = "play_type";//1 ijk 2 exo 10 MXPlayer
     public static final String LIVE_PLAY_TYPE = "live_play_type";//1 ijk 2 exo 10 MXPlayer
     public static final String PLAY_RENDER = "play_render"; //0 texture 2
+    /** 画面增强模式：0 默认 / 1 偏亮 / 2 夜景 / 3 鲜艳 / 4 自定义。 */
+    public static final String VIDEO_COLOR_MODE = "video_color_mode";
+    /** 自定义亮度，约 -0.3～0.3。 */
+    public static final String VIDEO_COLOR_BRIGHTNESS = "video_color_brightness";
+    /** 自定义对比度，约 0.7～1.5。 */
+    public static final String VIDEO_COLOR_CONTRAST = "video_color_contrast";
+    /** 自定义饱和度，约 0.5～1.5。 */
+    public static final String VIDEO_COLOR_SATURATION = "video_color_saturation";
+    /** 自定义色温，约 -0.3～0.3（负偏冷，正偏暖）。 */
+    public static final String VIDEO_COLOR_TEMPERATURE = "video_color_temperature";
     public static final String PLAY_SCALE = "play_scale"; //0 texture 2
     public static final String LIVE_PLAY_SCALE = "live_play_scale";
     public static final String PLAY_TIME_STEP = "play_time_step"; //0 texture 2

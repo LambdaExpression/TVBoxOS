@@ -7,6 +7,7 @@ import android.content.res.AssetFileDescriptor;
 import android.content.res.TypedArray;
 import android.graphics.Bitmap;
 import android.graphics.Color;
+import android.graphics.ColorMatrix;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Parcelable;
@@ -69,6 +70,9 @@ public class VideoView<P extends AbstractPlayer> extends FrameLayout
 
     protected IRenderView mRenderView;
     protected RenderViewFactory mRenderViewFactory;
+    /** 画面增强矩阵；在 addDisplay 创建 RenderView 后再套上。null 表示原色。 */
+    @Nullable
+    private ColorMatrix mColorMatrix;
 
     public static final int SCREEN_SCALE_DEFAULT = 0;
     public static final int SCREEN_SCALE_16_9 = 1;
@@ -417,11 +421,29 @@ public class VideoView<P extends AbstractPlayer> extends FrameLayout
         }
         mRenderView = mRenderViewFactory.createRenderView(getContext());
         mRenderView.attachToPlayer(mMediaPlayer);
+        applyStoredColorMatrix();
         LayoutParams params = new LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 Gravity.CENTER);
         mPlayerContainer.addView(mRenderView.getView(), 0, params);
+    }
+
+    /**
+     * 设置画面增强矩阵。RenderView 尚未创建时先记下，addDisplay 时再应用。
+     *
+     * @param colorMatrix 颜色矩阵；null 清掉滤镜
+     */
+    public void setColorMatrix(@Nullable ColorMatrix colorMatrix) {
+        mColorMatrix = colorMatrix;
+        applyStoredColorMatrix();
+    }
+
+    /** 把已保存的矩阵套到当前 RenderView 上。 */
+    private void applyStoredColorMatrix() {
+        if (mRenderView != null) {
+            mRenderView.applyColorMatrix(mColorMatrix);
+        }
     }
 
     /**
