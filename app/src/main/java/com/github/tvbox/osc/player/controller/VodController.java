@@ -232,7 +232,7 @@ public class VodController extends BaseController {
     TextView mNextBtn;
     TextView mPreBtn;
     TextView mPlayerScaleBtn;
-    /** 播放中画面增强入口，文案显示当前模式名。 */
+    /** 播放中画面增强入口；按钮固定显示「画面增强」。 */
     TextView mPlayerVideoColorBtn;
     public TextView mPlayerSpeedBtn;
     TextView mPlayerBtn;
@@ -1157,12 +1157,12 @@ public class VodController extends BaseController {
         mControlWrapper.setColorMatrix(VideoColorHelper.currentMatrix());
     }
 
-    /** 控制栏按钮显示当前模式名。 */
+    /** 控制栏入口固定叫「画面增强」，当前模式在弹窗里选，避免和「默认/自定义」等其它按钮撞名。 */
     private void updateVideoColorBtn() {
         if (mPlayerVideoColorBtn == null) {
             return;
         }
-        mPlayerVideoColorBtn.setText(VideoColorHelper.modeName(VideoColorHelper.currentMode()));
+        mPlayerVideoColorBtn.setText("画面增强");
     }
 
     private void hideLiveAboutBtn() {
