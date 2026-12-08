@@ -18,7 +18,7 @@ public final class VideoColorHelper {
     public static final int MODE_DEFAULT = 0;
     /** 轻度整体提亮。 */
     public static final int MODE_BRIGHT = 1;
-    /** 夜晚/暗场强化：更高抬亮 + 略降对比，并略偏暖。 */
+    /** 夜晚/暗场：轻微抬亮 + 略抬对比，色温中性。 */
     public static final int MODE_NIGHT = 2;
     /** 提高饱和与对比。 */
     public static final int MODE_VIVID = 3;
@@ -116,8 +116,8 @@ public final class VideoColorHelper {
             case MODE_BRIGHT:
                 return buildMatrix(0.10f, 1.05f, 1.0f, 0f);
             case MODE_NIGHT:
-                // 夜景：抬暗部可见度；略降对比避免一团黑，色温保持中性
-                return buildMatrix(0.20f, 0.92f, 0.95f, 0f);
+                // 夜景：亮度 +2%、对比度 1.1、饱和度原样、色温中性
+                return buildMatrix(0.02f, 1.1f, 1.0f, 0f);
             case MODE_VIVID:
                 return buildMatrix(0f, 1.08f, 1.25f, 0f);
             case MODE_CUSTOM:
