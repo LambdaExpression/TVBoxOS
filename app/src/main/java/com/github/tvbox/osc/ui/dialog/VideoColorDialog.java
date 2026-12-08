@@ -18,7 +18,9 @@ import java.util.Locale;
  * 用 +/- 步进，适配电视遥控；改动即时写入 Hawk。
  */
 public class VideoColorDialog extends BaseDialog {
-    /** 亮度/色温每步 0.02。 */
+    /** 亮度每步 0.5%（内部 0.005）。 */
+    private static final float BRIGHTNESS_STEP = 0.005f;
+    /** 色温每步 0.02。 */
     private static final float OFFSET_STEP = 0.02f;
     /** 对比度/饱和度每步 0.02。 */
     private static final float SCALE_STEP = 0.02f;
@@ -65,9 +67,9 @@ public class VideoColorDialog extends BaseDialog {
 
     private void bindSteppers() {
         findViewById(R.id.brightnessSub).setOnClickListener(v ->
-                adjustBrightness(-OFFSET_STEP));
+                adjustBrightness(-BRIGHTNESS_STEP));
         findViewById(R.id.brightnessAdd).setOnClickListener(v ->
-                adjustBrightness(OFFSET_STEP));
+                adjustBrightness(BRIGHTNESS_STEP));
         findViewById(R.id.contrastSub).setOnClickListener(v ->
                 adjustContrast(-SCALE_STEP));
         findViewById(R.id.contrastAdd).setOnClickListener(v ->
@@ -114,14 +116,17 @@ public class VideoColorDialog extends BaseDialog {
     }
 
     /**
-     * 亮度用百分数展示，如 +10%、0%、-6%。
+     * 亮度用百分数展示，步进 0.5%，如 +2.5%、0%、-0.5%。
      */
     private static String formatSignedPercent(float value) {
-        int percent = Math.round(value * 100f);
-        if (percent > 0) {
-            return "+" + percent + "%";
+        float percent = Math.round(value * 1000f) / 10f;
+        if (percent > 0f) {
+            return String.format(Locale.US, "+%.1f%%", percent);
         }
-        return percent + "%";
+        if (percent < 0f) {
+            return String.format(Locale.US, "%.1f%%", percent);
+        }
+        return "0%";
     }
 
     /**
