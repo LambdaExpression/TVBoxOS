@@ -1125,7 +1125,7 @@ public class ModelSettingFragment extends BaseLazyFragment {
 
     /**
      * 打开画面增强模式选择；选「自定义」再进参数调节对话框。
-     * 下次进入播放页经 PlayerHelper.updateCfg 生效。
+     * 设置页改完后下次起播生效；播放中也可在控制栏实时切换。
      */
     private void openVideoColorSetting() {
         List<Integer> modes = VideoColorHelper.modes();

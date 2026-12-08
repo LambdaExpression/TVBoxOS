@@ -43,6 +43,7 @@ import com.google.android.exoplayer2.ui.SubtitleView;
 import com.github.tvbox.osc.ui.adapter.ParseAdapter;
 import com.github.tvbox.osc.ui.adapter.SelectDialogAdapter;
 import com.github.tvbox.osc.ui.dialog.SelectDialog;
+import com.github.tvbox.osc.ui.dialog.VideoColorDialog;
 import com.github.tvbox.osc.util.FastClickCheckUtil;
 import com.github.tvbox.osc.util.DanmuHelper;
 import com.github.tvbox.osc.util.HawkConfig;
@@ -51,6 +52,7 @@ import com.github.tvbox.osc.util.M3u8;
 import com.github.tvbox.osc.util.PlayerHelper;
 import com.github.tvbox.osc.util.ScreenUtils;
 import com.github.tvbox.osc.util.SubtitleHelper;
+import com.github.tvbox.osc.util.VideoColorHelper;
 import com.github.tvbox.osc.util.VideoParseRuler;
 import com.github.tvbox.osc.util.thunder.Jianpian;
 import com.github.tvbox.osc.util.thunder.Thunder;
@@ -230,6 +232,8 @@ public class VodController extends BaseController {
     TextView mNextBtn;
     TextView mPreBtn;
     TextView mPlayerScaleBtn;
+    /** 播放中画面增强入口，文案显示当前模式名。 */
+    TextView mPlayerVideoColorBtn;
     public TextView mPlayerSpeedBtn;
     TextView mPlayerBtn;
     TextView mPlayerIJKBtn;
@@ -345,6 +349,7 @@ public class VodController extends BaseController {
         mNextBtn = findViewById(R.id.play_next);
         mPreBtn = findViewById(R.id.play_pre);
         mPlayerScaleBtn = findViewById(R.id.play_scale);
+        mPlayerVideoColorBtn = findViewById(R.id.play_video_color);
         mPlayerSpeedBtn = findViewById(R.id.play_speed);
         mPlayerBtn = findViewById(R.id.play_player);
         mPlayerIJKBtn = findViewById(R.id.play_ijk);
@@ -632,6 +637,14 @@ public class VodController extends BaseController {
                     e.printStackTrace();
                 }
                 return true;
+            }
+        });
+        mPlayerVideoColorBtn.setOnClickListener(new OnClickListener() {
+            @Override
+            public void onClick(View view) {
+                myHandle.removeCallbacks(myRunnable);
+                myHandle.postDelayed(myRunnable, myHandleSeconds);
+                showVideoColorDialog();
             }
         });
         mPlayerSpeedBtn.setOnClickListener(new OnClickListener() {
@@ -1061,6 +1074,97 @@ public class VodController extends BaseController {
         }
     }
 
+    /**
+     * 播放中切换画面增强；选完立刻套到当前画面，方便暂停时对照效果。
+     * Surface 渲染下 ColorFilter 无效，开启增强后下次起播会由 PlayerHelper 强制 Texture。
+     */
+    private void showVideoColorDialog() {
+        List<Integer> modes = VideoColorHelper.modes();
+        int current = VideoColorHelper.currentMode();
+        int defaultPos = 0;
+        ArrayList<Integer> positions = new ArrayList<>();
+        for (int i = 0; i < modes.size(); i++) {
+            positions.add(i);
+            if (modes.get(i) == current) {
+                defaultPos = i;
+            }
+        }
+        SelectDialog<Integer> dialog = new SelectDialog<>(mActivity);
+        dialog.setTip("请选择画面增强");
+        dialog.setAction("自定义调节", new OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                FastClickCheckUtil.check(v);
+                VideoColorHelper.setMode(VideoColorHelper.MODE_CUSTOM);
+                updateVideoColorBtn();
+                applyVideoColor();
+                dialog.dismiss();
+                openVideoColorCustomDialog();
+            }
+        });
+        dialog.setAdapter(new SelectDialogAdapter.SelectDialogInterface<Integer>() {
+            @Override
+            public void click(Integer value, int pos) {
+                if (value == null || pos < 0 || pos >= modes.size()) {
+                    return;
+                }
+                int mode = modes.get(pos);
+                VideoColorHelper.setMode(mode);
+                updateVideoColorBtn();
+                applyVideoColor();
+                if (mode == VideoColorHelper.MODE_CUSTOM) {
+                    dialog.dismiss();
+                    openVideoColorCustomDialog();
+                }
+            }
+
+            @Override
+            public String getDisplay(Integer val) {
+                if (val == null || val < 0 || val >= modes.size()) {
+                    return VideoColorHelper.modeName(VideoColorHelper.MODE_DEFAULT);
+                }
+                return VideoColorHelper.modeName(modes.get(val));
+            }
+        }, new DiffUtil.ItemCallback<Integer>() {
+            @Override
+            public boolean areItemsTheSame(@NonNull @NotNull Integer oldItem, @NonNull @NotNull Integer newItem) {
+                return oldItem.intValue() == newItem.intValue();
+            }
+
+            @Override
+            public boolean areContentsTheSame(@NonNull @NotNull Integer oldItem, @NonNull @NotNull Integer newItem) {
+                return oldItem.intValue() == newItem.intValue();
+            }
+        }, positions, defaultPos);
+        dialog.show();
+    }
+
+    /** 打开自定义四参数调节；每步改动都立刻反映到当前画面。 */
+    private void openVideoColorCustomDialog() {
+        VideoColorDialog colorDialog = new VideoColorDialog(mActivity);
+        colorDialog.setOnChangedListener(() -> {
+            updateVideoColorBtn();
+            applyVideoColor();
+        });
+        colorDialog.show();
+    }
+
+    /** 把当前 Hawk 中的画面增强矩阵套到正在播的 VideoView。 */
+    private void applyVideoColor() {
+        if (mControlWrapper == null) {
+            return;
+        }
+        mControlWrapper.setColorMatrix(VideoColorHelper.currentMatrix());
+    }
+
+    /** 控制栏按钮显示当前模式名。 */
+    private void updateVideoColorBtn() {
+        if (mPlayerVideoColorBtn == null) {
+            return;
+        }
+        mPlayerVideoColorBtn.setText(VideoColorHelper.modeName(VideoColorHelper.currentMode()));
+    }
+
     private void hideLiveAboutBtn() {
         if (mControlWrapper != null && mControlWrapper.getDuration() == 0) {
             mPlayerSpeedBtn.setVisibility(GONE);
@@ -1107,6 +1211,9 @@ public class VodController extends BaseController {
             mPlayLabel.setVisibility(GONE);
             mPlayrefresh.setVisibility(GONE);
             mPlayerScaleBtn.setVisibility(GONE);
+            if (mPlayerVideoColorBtn != null) {
+                mPlayerVideoColorBtn.setVisibility(GONE);
+            }
             mPlayerIJKBtn.setVisibility(GONE);
             mPlayerTimeStartEndText.setVisibility(GONE);
             mPlayerTimeStartBtn.setVisibility(GONE);
@@ -1125,6 +1232,9 @@ public class VodController extends BaseController {
         mParseRoot.setVisibility(showParse ? VISIBLE : GONE);
         mPlayrefresh.setVisibility(VISIBLE);
         mPlayerScaleBtn.setVisibility(VISIBLE);
+        if (mPlayerVideoColorBtn != null) {
+            mPlayerVideoColorBtn.setVisibility(VISIBLE);
+        }
         mPlayerTimeStartEndText.setVisibility(GONE);
         mPlayerTimeStartBtn.setVisibility(VISIBLE);
         mPlayerTimeSkipBtn.setVisibility(VISIBLE);
@@ -1186,6 +1296,7 @@ public class VodController extends BaseController {
             mPlayerIJKBtn.setVisibility(playerType == 1 ? VISIBLE : GONE);
             mPlayerScaleBtn.setText(PlayerHelper.getScaleName(mPlayerConfig.getInt("sc")));
             mPlayerSpeedBtn.setText(mPlayerConfig.getDouble("sp") + "x");
+            updateVideoColorBtn();
             int start = mPlayerConfig.getInt("st");
             int end = mPlayerConfig.getInt("et");
             mPlayerTimeStartBtn.setText(start == 0 ? "片头" : stringForTime(start * 1000));

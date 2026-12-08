@@ -1,6 +1,9 @@
 package xyz.doikki.videoplayer.controller;
 
 import android.graphics.Bitmap;
+import android.graphics.ColorMatrix;
+
+import androidx.annotation.Nullable;
 
 public interface MediaPlayerControl {
 
@@ -29,6 +32,13 @@ public interface MediaPlayerControl {
     boolean isMute();
 
     void setScreenScaleType(int screenScaleType);
+
+    /**
+     * 应用画面增强矩阵；null 表示恢复原色。
+     *
+     * @param colorMatrix 颜色矩阵
+     */
+    void setColorMatrix(@Nullable ColorMatrix colorMatrix);
 
     void setSpeed(float speed);
 

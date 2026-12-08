@@ -3,8 +3,10 @@ package xyz.doikki.videoplayer.controller;
 import android.app.Activity;
 import android.content.pm.ActivityInfo;
 import android.graphics.Bitmap;
+import android.graphics.ColorMatrix;
 
 import androidx.annotation.NonNull;
+import androidx.annotation.Nullable;
 
 /**
  * 此类的目的是为了在ControlComponent中既能调用VideoView的api又能调用BaseVideoController的api，
@@ -83,6 +85,11 @@ public class ControlWrapper implements MediaPlayerControl, IVideoController {
     @Override
     public void setScreenScaleType(int screenScaleType) {
         mPlayerControl.setScreenScaleType(screenScaleType);
+    }
+
+    @Override
+    public void setColorMatrix(@Nullable ColorMatrix colorMatrix) {
+        mPlayerControl.setColorMatrix(colorMatrix);
     }
 
     @Override
