@@ -8,6 +8,7 @@ import java.io.File;
 import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.nio.charset.Charset;
+import java.security.MessageDigest;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.regex.Matcher;
@@ -28,6 +29,35 @@ public final class CloudLoginKeep {
     };
 
     private CloudLoginKeep() {
+    }
+
+    /**
+     * 当前已登录网盘凭证的指纹。用于扫码后轮询是否登录成功；不含口令明文日志。
+     */
+    public static String loginFingerprint() {
+        try {
+            Map<File, byte[]> kept = snapshot();
+            MessageDigest digest = MessageDigest.getInstance("MD5");
+            for (Map.Entry<File, byte[]> entry : kept.entrySet()) {
+                File file = entry.getKey();
+                byte[] data = entry.getValue();
+                if (file == null || data == null) {
+                    continue;
+                }
+                digest.update(file.getAbsolutePath().getBytes(UTF8));
+                digest.update((byte) 0);
+                digest.update(data);
+            }
+            byte[] hash = digest.digest();
+            StringBuilder builder = new StringBuilder(hash.length * 2);
+            for (byte b : hash) {
+                builder.append(String.format("%02x", b));
+            }
+            return builder.toString();
+        } catch (Throwable th) {
+            LOG.e("echo-cloud-login-fingerprint: " + th.getMessage());
+            return "";
+        }
     }
 
     /**
