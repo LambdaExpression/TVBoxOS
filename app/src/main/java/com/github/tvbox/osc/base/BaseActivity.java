@@ -20,6 +20,7 @@ import com.github.tvbox.osc.R;
 import com.github.tvbox.osc.callback.EmptyCallback;
 import com.github.tvbox.osc.callback.LoadingCallback;
 import com.github.tvbox.osc.util.AppManager;
+import com.github.tvbox.osc.util.LoginQrHelper;
 import com.kingja.loadsir.callback.Callback;
 import com.kingja.loadsir.core.LoadService;
 import com.kingja.loadsir.core.LoadSir;
@@ -235,6 +236,29 @@ public abstract class BaseActivity extends AppCompatActivity implements CustomAd
     protected void onDestroy() {
         super.onDestroy();
         AppManager.getInstance().finishActivity(this);
+    }
+
+    /**
+     * 爬虫登录可能 startActivity 打开夸克等手机浏览器；电视没装时改弹扫码二维码。
+     */
+    @Override
+    public void startActivity(Intent intent) {
+        LoginQrHelper.startOrShowQr(this, intent, new Runnable() {
+            @Override
+            public void run() {
+                BaseActivity.super.startActivity(intent);
+            }
+        });
+    }
+
+    @Override
+    public void startActivity(Intent intent, @Nullable Bundle options) {
+        LoginQrHelper.startOrShowQr(this, intent, new Runnable() {
+            @Override
+            public void run() {
+                BaseActivity.super.startActivity(intent, options);
+            }
+        });
     }
 
     public void jumpActivity(Class<? extends BaseActivity> clazz) {

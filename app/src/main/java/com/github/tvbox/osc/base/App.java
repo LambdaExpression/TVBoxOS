@@ -1,6 +1,10 @@
 package com.github.tvbox.osc.base;
 
 import android.app.Activity;
+import android.content.Intent;
+import android.os.Bundle;
+
+import androidx.annotation.Nullable;
 import androidx.multidex.MultiDexApplication;
 
 import com.github.tvbox.osc.bean.VodInfo;
@@ -14,6 +18,7 @@ import com.github.tvbox.osc.util.EpgUtil;
 import com.github.tvbox.osc.util.FileUtils;
 import com.github.tvbox.osc.util.HawkConfig;
 import com.github.tvbox.osc.util.LOG;
+import com.github.tvbox.osc.util.LoginQrHelper;
 import com.github.tvbox.osc.util.OkGoHelper;
 import com.github.tvbox.osc.util.PlayerHelper;
 import com.kingja.loadsir.core.LoadSir;
@@ -125,6 +130,29 @@ public class App extends MultiDexApplication {
 
     public Activity getCurrentActivity() {
         return AppManager.getInstance().currentActivity();
+    }
+
+    /**
+     * 爬虫有时用 Application 上下文打开夸克等浏览器；电视缺包时改弹扫码二维码。
+     */
+    @Override
+    public void startActivity(Intent intent) {
+        LoginQrHelper.startOrShowQr(this, intent, new Runnable() {
+            @Override
+            public void run() {
+                App.super.startActivity(intent);
+            }
+        });
+    }
+
+    @Override
+    public void startActivity(Intent intent, @Nullable Bundle options) {
+        LoginQrHelper.startOrShowQr(this, intent, new Runnable() {
+            @Override
+            public void run() {
+                App.super.startActivity(intent, options);
+            }
+        });
     }
 
     public void setDashData(String data) {
