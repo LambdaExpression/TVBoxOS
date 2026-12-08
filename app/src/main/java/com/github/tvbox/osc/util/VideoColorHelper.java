@@ -116,8 +116,8 @@ public final class VideoColorHelper {
             case MODE_BRIGHT:
                 return buildMatrix(0.10f, 1.05f, 1.0f, 0f);
             case MODE_NIGHT:
-                // 夜景：抬暗部可见度；略降对比避免一团黑，略暖减轻偏冷
-                return buildMatrix(0.20f, 0.92f, 0.95f, 0.06f);
+                // 夜景：抬暗部可见度；略降对比避免一团黑，色温保持中性
+                return buildMatrix(0.20f, 0.92f, 0.95f, 0f);
             case MODE_VIVID:
                 return buildMatrix(0f, 1.08f, 1.25f, 0f);
             case MODE_CUSTOM:
