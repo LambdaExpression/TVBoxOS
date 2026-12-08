@@ -5,6 +5,7 @@ import android.content.Context;
 import android.graphics.Bitmap;
 import android.graphics.ColorMatrix;
 import android.graphics.ColorMatrixColorFilter;
+import android.graphics.Paint;
 import android.graphics.SurfaceTexture;
 import android.view.Surface;
 import android.view.TextureView;
@@ -42,17 +43,19 @@ public class TextureRenderView extends TextureView implements IRenderView, Textu
     }
 
     /**
-     * 用 ColorFilter 改画面亮度/对比度等。null 清掉滤镜。
+     * 用硬件层 Paint 套 ColorMatrix。不用 View.setColorFilter（API 31 才有，CI 编不过）。
      *
-     * @param matrix 颜色矩阵，可为 null
+     * @param matrix 颜色矩阵，可为 null 表示恢复原色
      */
     @Override
     public void applyColorMatrix(@Nullable ColorMatrix matrix) {
         if (matrix == null) {
-            setColorFilter(null);
-        } else {
-            setColorFilter(new ColorMatrixColorFilter(matrix));
+            setLayerType(LAYER_TYPE_NONE, null);
+            return;
         }
+        Paint paint = new Paint();
+        paint.setColorFilter(new ColorMatrixColorFilter(matrix));
+        setLayerType(LAYER_TYPE_HARDWARE, paint);
     }
 
     @Override
