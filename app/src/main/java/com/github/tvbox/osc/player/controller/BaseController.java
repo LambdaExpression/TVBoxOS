@@ -27,6 +27,8 @@ import androidx.annotation.Nullable;
 
 import java.util.Map;
 
+import com.github.tvbox.osc.util.HawkConfig;
+
 import xyz.doikki.videoplayer.controller.BaseVideoController;
 import xyz.doikki.videoplayer.controller.IControlComponent;
 import xyz.doikki.videoplayer.controller.IGestureComponent;
@@ -228,11 +230,14 @@ public abstract class BaseController extends BaseVideoController implements Gest
 
     /**
      * 暂停后继续：播放图标先转，声音通道恢复后这条提示淡出，再开始播放。
-     * 再按一次则取消等待，画面继续停着。
+     * 设置里关掉「恢复动画」时直接开播。再按一次则取消等待，画面继续停着。
      *
      * @return true 这次先不开播
      */
     private boolean beginResumeWhenAudioReady() {
+        if (!HawkConfig.pauseResumeAnimEnabled()) {
+            return false;
+        }
         if (mPauseRoot == null || mBoundVideoView == null) {
             return false;
         }

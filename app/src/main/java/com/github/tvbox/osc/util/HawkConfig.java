@@ -30,7 +30,7 @@ public class HawkConfig {
     public static final String PLAY_TYPE = "play_type";//1 ijk 2 exo 10 MXPlayer
     public static final String LIVE_PLAY_TYPE = "live_play_type";//1 ijk 2 exo 10 MXPlayer
     public static final String PLAY_RENDER = "play_render"; //0 texture 2
-    /** 画面增强模式：0 默认 / 1 偏亮 / 2 夜景 / 3 鲜艳 / 4 自定义。 */
+    /** 画面增强模式：0 默认 / 1 偏亮 / 2 夜景 / 3 鲜艳 / 4 自定义；未写入时按夜景。 */
     public static final String VIDEO_COLOR_MODE = "video_color_mode";
     /** 自定义亮度，约 -0.3～0.3。 */
     public static final String VIDEO_COLOR_BRIGHTNESS = "video_color_brightness";
@@ -40,6 +40,8 @@ public class HawkConfig {
     public static final String VIDEO_COLOR_SATURATION = "video_color_saturation";
     /** 自定义色温，约 -0.3～0.3（负偏冷，正偏暖）。 */
     public static final String VIDEO_COLOR_TEMPERATURE = "video_color_temperature";
+    /** 暂停后再播时的过渡动画（图标旋转 + 淡出）。没存过时默认开启。 */
+    public static final String PAUSE_RESUME_ANIM = "pause_resume_anim";
     public static final String PLAY_SCALE = "play_scale"; //0 texture 2
     public static final String LIVE_PLAY_SCALE = "live_play_scale";
     public static final String PLAY_TIME_STEP = "play_time_step"; //0 texture 2
@@ -112,5 +114,12 @@ public class HawkConfig {
      */
     public static boolean exoCachePlayEnabled() {
         return Hawk.get(EXO_CACHE_PLAY, true);
+    }
+
+    /**
+     * 暂停后继续播放是否走图标旋转再淡出的过渡。没存过按开启。
+     */
+    public static boolean pauseResumeAnimEnabled() {
+        return Hawk.get(PAUSE_RESUME_ANIM, true);
     }
 }

@@ -88,6 +88,8 @@ public class ModelSettingFragment extends BaseLazyFragment {
     private TextView tvRender;
     /** 画面增强当前模式文案。 */
     private TextView tvVideoColor;
+    /** 暂停恢复过渡动画开关文案。 */
+    private TextView tvPauseResumeAnim;
     private TextView tvScale;
     private TextView tvApi;
     private TextView tvConfigUpdate;
@@ -156,6 +158,7 @@ public class ModelSettingFragment extends BaseLazyFragment {
         tvPlay = findViewById(R.id.tvPlay);
         tvRender = findViewById(R.id.tvRenderType);
         tvVideoColor = findViewById(R.id.tvVideoColor);
+        tvPauseResumeAnim = findViewById(R.id.tvPauseResumeAnim);
         tvScale = findViewById(R.id.tvScaleType);
         llApi = findViewById(R.id.llApi);
         llApiHistory = findViewById(R.id.llApiHistory);
@@ -193,6 +196,9 @@ public class ModelSettingFragment extends BaseLazyFragment {
         tvRender.setText(PlayerHelper.getRenderName(Hawk.get(HawkConfig.PLAY_RENDER, 0)));
         if (tvVideoColor != null) {
             tvVideoColor.setText(VideoColorHelper.modeName(VideoColorHelper.currentMode()));
+        }
+        if (tvPauseResumeAnim != null) {
+            tvPauseResumeAnim.setText(HawkConfig.pauseResumeAnimEnabled() ? "开启" : "关闭");
         }
         tvIjkCachePlay.setText(Hawk.get(HawkConfig.IJK_CACHE_PLAY, false) ? "开启" : "关闭");
         if (tvExoCachePlay != null) {
@@ -664,6 +670,20 @@ public class ModelSettingFragment extends BaseLazyFragment {
                 public void onClick(View v) {
                     FastClickCheckUtil.check(v);
                     openVideoColorSetting();
+                }
+            });
+        }
+        View llPauseResumeAnim = findViewById(R.id.llPauseResumeAnim);
+        if (llPauseResumeAnim != null) {
+            llPauseResumeAnim.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    FastClickCheckUtil.check(v);
+                    boolean enable = !HawkConfig.pauseResumeAnimEnabled();
+                    Hawk.put(HawkConfig.PAUSE_RESUME_ANIM, enable);
+                    if (tvPauseResumeAnim != null) {
+                        tvPauseResumeAnim.setText(enable ? "开启" : "关闭");
+                    }
                 }
             });
         }
