@@ -9,6 +9,8 @@ import java.io.File;
 import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.InputStreamReader;
+import java.io.OutputStream;
+import java.io.PrintStream;
 import java.io.PrintWriter;
 import java.io.StringWriter;
 import java.text.SimpleDateFormat;
@@ -17,22 +19,27 @@ import java.util.Date;
 import java.util.Locale;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
  * 应用运行日志。除了打到系统日志，还在应用私有目录保留最近 500 条，供设置页查看。
- * 不接收播放器和第三方库直接调用 android.util.Log 的调试输出。
+ * 会接住未捕获异常，并尽量把 printStackTrace 打到 System.err 的栈也收进来。
  */
 public class LOG {
     private static final String TAG = "TVBox-runtime";
     private static final int MAX_LOG_LENGTH = 3000;
     /** 设置页里保留的条数。超出后丢掉最旧的。 */
     private static final int MAX_LINES = 500;
-    /** 单条写入文件前的长度上限，避免一条超长响应占满 500 条里的空间。 */
+    /** 普通单条写入文件前的长度上限。 */
     private static final int MAX_LINE_CHARS = 2000;
+    /** 异常栈允许更长，避免 NPE 栈被截掉只剩前几行。 */
+    private static final int MAX_STACK_CHARS = 16000;
     private static final String FILE_NAME = "runtime.log";
     private static final Object LOCK = new Object();
     private static final ArrayDeque<String> LINES = new ArrayDeque<>();
     private static final ExecutorService WRITER = Executors.newSingleThreadExecutor();
+    /** 正在把 stderr 桥接到本日志，避免递归。 */
+    private static final AtomicBoolean BRIDGING_ERR = new AtomicBoolean(false);
     private static boolean loaded;
 
     /**
@@ -47,26 +54,48 @@ public class LOG {
             loadFromDisk();
         }
         installCrashHandler();
+        installSystemErrBridge();
     }
 
     public static void e(String msg) {
         Log.e(TAG, "" + msg);
-        record("E", msg);
+        record("E", msg, MAX_LINE_CHARS);
+    }
+
+    /**
+     * 记录异常完整栈，供设置页排查。可在 catch 里替代 printStackTrace。
+     *
+     * @param error 异常，可为 null
+     */
+    public static void e(Throwable error) {
+        e(null, error);
+    }
+
+    /**
+     * 记录带说明的异常栈。
+     *
+     * @param msg   业务说明，可空
+     * @param error 异常，可为 null
+     */
+    public static void e(String msg, Throwable error) {
+        String text = formatThrowable(msg, error);
+        Log.e(TAG, text);
+        record("E", text, MAX_STACK_CHARS);
     }
 
     public static void i(String msg) {
         Log.i(TAG, "" + msg);
-        record("I", msg);
+        record("I", msg, MAX_LINE_CHARS);
     }
 
     public static void longI(String prefix, String msg) {
         longLog(Log.INFO, prefix, msg);
-        record("I", (prefix == null ? "" : prefix) + (msg == null ? "null" : msg));
+        record("I", (prefix == null ? "" : prefix) + (msg == null ? "null" : msg), MAX_LINE_CHARS);
     }
 
     public static void longE(String prefix, String msg) {
         longLog(Log.ERROR, prefix, msg);
-        record("E", (prefix == null ? "" : prefix) + (msg == null ? "null" : msg));
+        record("E", (prefix == null ? "" : prefix) + (msg == null ? "null" : msg), MAX_LINE_CHARS);
     }
 
     /**
@@ -107,11 +136,13 @@ public class LOG {
         });
     }
 
-    private static void record(String level, String msg) {
+    private static void record(String level, String msg, int maxChars) {
         String text = msg == null ? "null" : msg;
-        if (text.length() > MAX_LINE_CHARS) {
-            text = text.substring(0, MAX_LINE_CHARS) + "...";
+        if (text.length() > maxChars) {
+            text = text.substring(0, maxChars) + "...";
         }
+        // 文件按行存；栈里的换行改成可见分隔，避免一条栈拆成多条把 500 行配额吃光。
+        text = text.replace("\r", " ").replace("\n", " | ");
         String line = new SimpleDateFormat("yyyy-MM-dd HH:mm:ss.SSS", Locale.CHINA).format(new Date())
                 + " " + level + " " + text;
         synchronized (LOCK) {
@@ -136,8 +167,27 @@ public class LOG {
      * 崩溃时在当前线程把日志落盘，避免进程退出前后台写线程来不及执行。
      */
     private static void recordAndFlush(String level, String msg) {
-        record(level, msg);
+        record(level, msg, MAX_STACK_CHARS);
         writeSnapshot();
+    }
+
+    /**
+     * @param msg   说明，可空
+     * @param error 异常，可空
+     * @return 说明 + 栈文本
+     */
+    private static String formatThrowable(String msg, Throwable error) {
+        StringWriter writer = new StringWriter();
+        if (msg != null && msg.length() > 0) {
+            writer.write(msg);
+            writer.write('\n');
+        }
+        if (error != null) {
+            error.printStackTrace(new PrintWriter(writer));
+        } else if (msg == null || msg.length() == 0) {
+            writer.write("null");
+        }
+        return writer.toString();
     }
 
     private static void installCrashHandler() {
@@ -145,17 +195,114 @@ public class LOG {
         Thread.setDefaultUncaughtExceptionHandler(new Thread.UncaughtExceptionHandler() {
             @Override
             public void uncaughtException(Thread thread, Throwable error) {
-                StringWriter writer = new StringWriter();
-                if (error != null) {
-                    error.printStackTrace(new PrintWriter(writer));
-                }
                 String name = thread == null ? "" : thread.getName();
-                recordAndFlush("E", "uncaught " + name + "\n" + writer);
+                recordAndFlush("E", formatThrowable("uncaught " + name, error));
                 if (previous != null) {
                     previous.uncaughtException(thread, error);
                 }
             }
         });
+    }
+
+    /**
+     * 把 System.err 上的异常栈（含大量 catch 后 printStackTrace）抄进运行日志。
+     * 仍保留原 stderr 输出，方便 adb logcat 对照。
+     */
+    private static void installSystemErrBridge() {
+        final PrintStream original = System.err;
+        final StringBuilder stack = new StringBuilder();
+        final AtomicBoolean collecting = new AtomicBoolean(false);
+        OutputStream sink = new OutputStream() {
+            @Override
+            public void write(int b) {
+                original.write(b);
+            }
+
+            @Override
+            public void write(byte[] buf, int off, int len) {
+                original.write(buf, off, len);
+            }
+
+            @Override
+            public void flush() {
+                original.flush();
+            }
+
+            @Override
+            public void close() {
+                original.close();
+            }
+        };
+        System.setErr(new PrintStream(sink, true) {
+            @Override
+            public void println(String x) {
+                super.println(x);
+                noteLine(x);
+            }
+
+            @Override
+            public void println(Object x) {
+                super.println(x);
+                noteLine(String.valueOf(x));
+            }
+
+            private void noteLine(String line) {
+                if (line == null || BRIDGING_ERR.get()) {
+                    return;
+                }
+                String trimmed = line;
+                boolean start = looksLikeThrowableHeader(trimmed);
+                boolean frame = trimmed.startsWith("\tat ") || trimmed.startsWith("Caused by:")
+                        || trimmed.startsWith("Suppressed:");
+                if (start) {
+                    if (collecting.get() && stack.length() > 0) {
+                        flushStack();
+                    }
+                    collecting.set(true);
+                    stack.setLength(0);
+                    stack.append(trimmed);
+                    return;
+                }
+                if (collecting.get()) {
+                    if (frame) {
+                        stack.append('\n').append(trimmed);
+                        return;
+                    }
+                    flushStack();
+                }
+            }
+
+            private void flushStack() {
+                collecting.set(false);
+                if (stack.length() == 0) {
+                    return;
+                }
+                String text = stack.toString();
+                stack.setLength(0);
+                if (!BRIDGING_ERR.compareAndSet(false, true)) {
+                    return;
+                }
+                try {
+                    record("E", "stderr " + text, MAX_STACK_CHARS);
+                } finally {
+                    BRIDGING_ERR.set(false);
+                }
+            }
+        });
+    }
+
+    /**
+     * @param line stderr 一行
+     * @return 是否像异常头（Exception/Error 等）
+     */
+    private static boolean looksLikeThrowableHeader(String line) {
+        if (line == null || line.length() == 0) {
+            return false;
+        }
+        if (line.startsWith("\tat ") || line.startsWith("Caused by:") || line.startsWith("Suppressed:")) {
+            return false;
+        }
+        return line.contains("Exception") || line.contains("Error:") || line.contains("Error ");
     }
 
     private static void loadFromDisk() {
