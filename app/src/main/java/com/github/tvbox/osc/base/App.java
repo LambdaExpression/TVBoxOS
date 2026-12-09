@@ -48,25 +48,59 @@ public class App extends MultiDexApplication {
         instance = this;
         // 先接住崩溃并读出上次日志，后面的初始化失败才能留在设置页里。
         LOG.init();
-        initParams();
-        // OKGo
-        OkGoHelper.init(); //台标获取
-        EpgUtil.init();
-        // 初始化Web服务器
-        ControlManager.init(this);
-        //初始化数据库
-        AppDataManager.init();
-        LoadSir.beginBuilder()
-                .addCallback(new EmptyCallback())
-                .addCallback(new LoadingCallback())
-                .addCallback(new ErrorCallback())
-                .commit();
-        AutoSizeConfig.getInstance().setCustomFragment(true).getUnitsManager()
-                .setSupportDP(false)
-                .setSupportSP(false)
-                .setSupportSubunits(Subunits.MM);
-        PlayerHelper.init();
-        QuickJSLoader.init();
+        // 启动阶段各步单独接住，避免一个失败拖垮后续，栈也能进运行日志。
+        try {
+            initParams();
+        } catch (Throwable th) {
+            LOG.e("App.initParams", th);
+        }
+        try {
+            OkGoHelper.init(); //台标获取
+        } catch (Throwable th) {
+            LOG.e("App.OkGoHelper.init", th);
+        }
+        try {
+            EpgUtil.init();
+        } catch (Throwable th) {
+            LOG.e("App.EpgUtil.init", th);
+        }
+        try {
+            ControlManager.init(this);
+        } catch (Throwable th) {
+            LOG.e("App.ControlManager.init", th);
+        }
+        try {
+            AppDataManager.init();
+        } catch (Throwable th) {
+            LOG.e("App.AppDataManager.init", th);
+        }
+        try {
+            LoadSir.beginBuilder()
+                    .addCallback(new EmptyCallback())
+                    .addCallback(new LoadingCallback())
+                    .addCallback(new ErrorCallback())
+                    .commit();
+        } catch (Throwable th) {
+            LOG.e("App.LoadSir", th);
+        }
+        try {
+            AutoSizeConfig.getInstance().setCustomFragment(true).getUnitsManager()
+                    .setSupportDP(false)
+                    .setSupportSP(false)
+                    .setSupportSubunits(Subunits.MM);
+        } catch (Throwable th) {
+            LOG.e("App.AutoSizeConfig", th);
+        }
+        try {
+            PlayerHelper.init();
+        } catch (Throwable th) {
+            LOG.e("App.PlayerHelper.init", th);
+        }
+        try {
+            QuickJSLoader.init();
+        } catch (Throwable th) {
+            LOG.e("App.QuickJSLoader.init", th);
+        }
         // 清理播放缓存是递归删文件的磁盘操作，放到后台，不占用冷启动时间。
         new Thread(new Runnable() {
             @Override
@@ -74,7 +108,7 @@ public class App extends MultiDexApplication {
                 try {
                     FileUtils.cleanPlayerCache();
                 } catch (Throwable th) {
-                    LOG.e(th.toString());
+                    LOG.e("App.cleanPlayerCache", th);
                 }
             }
         }, "tvbox-clean-cache").start();
@@ -123,7 +157,7 @@ public class App extends MultiDexApplication {
             }
             return p;
         } catch (Exception e) {
-            LOG.e(e.toString());
+            LOG.e("App.getp2p", e);
             return null;
         }
     }

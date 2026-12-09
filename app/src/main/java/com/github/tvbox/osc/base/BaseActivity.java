@@ -20,6 +20,7 @@ import com.github.tvbox.osc.R;
 import com.github.tvbox.osc.callback.EmptyCallback;
 import com.github.tvbox.osc.callback.LoadingCallback;
 import com.github.tvbox.osc.util.AppManager;
+import com.github.tvbox.osc.util.LOG;
 import com.github.tvbox.osc.util.LoginQrHelper;
 import com.kingja.loadsir.callback.Callback;
 import com.kingja.loadsir.core.LoadService;
@@ -69,7 +70,7 @@ public abstract class BaseActivity extends AppCompatActivity implements CustomAd
                 updateScreenRatio(dm);
             }
         } catch (Throwable th) {
-            th.printStackTrace();
+            LOG.e("BaseActivity.onCreate screenRatio", th);
         }
         super.onCreate(savedInstanceState);
         setContentView(getLayoutResID());
@@ -162,7 +163,7 @@ public abstract class BaseActivity extends AppCompatActivity implements CustomAd
             AutoSizeCompat.autoConvertDensityOfCustomAdapt(super.getResources(), this);
             getWindow().getDecorView().requestLayout();
         } catch (Throwable th) {
-            th.printStackTrace();
+            LOG.e("BaseActivity.refreshAutoSize", th);
         }
     }
 
@@ -188,7 +189,7 @@ public abstract class BaseActivity extends AppCompatActivity implements CustomAd
         try {
             has = PermissionChecker.checkSelfPermission(this, permission) == PermissionChecker.PERMISSION_GRANTED;
         } catch (Exception e) {
-            e.printStackTrace();
+            LOG.e("BaseActivity.hasPermission", e);
         }
         return has;
     }
@@ -283,7 +284,7 @@ public abstract class BaseActivity extends AppCompatActivity implements CustomAd
             }
             return stringBuilder.toString();
         } catch (IOException e) {
-            e.printStackTrace();
+            LOG.e("BaseActivity.getAssetText " + fileName, e);
         }
         return "";
     }
@@ -331,7 +332,7 @@ public abstract class BaseActivity extends AppCompatActivity implements CustomAd
                 globalWp = null;
             }
         } catch (Throwable throwable) {
-            throwable.printStackTrace();
+            LOG.e("BaseActivity.changeWallpaper", throwable);
             globalWp = null;
         }
         if (globalWp != null)
