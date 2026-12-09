@@ -1,5 +1,8 @@
 package xyz.doikki.videoplayer.player;
 
+import android.animation.Animator;
+import android.animation.AnimatorListenerAdapter;
+import android.animation.ValueAnimator;
 import android.app.Activity;
 import android.content.ContentResolver;
 import android.content.Context;
@@ -20,6 +23,7 @@ import android.view.TextureView;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.WindowManager;
+import android.view.animation.LinearInterpolator;
 import android.widget.FrameLayout;
 
 import androidx.annotation.NonNull;
@@ -98,6 +102,11 @@ public class VideoView<P extends AbstractPlayer> extends FrameLayout
     private boolean mHoldForAudio;
     private boolean mHoldPrepared;
     private boolean mHoldAudioReady;
+    /** 暂停再播时的音量渐入；非空表示正在从小到大过渡。 */
+    @Nullable
+    private ValueAnimator mVolumeFadeIn;
+    /** 暂停再播音量渐入时长。 */
+    private static final long RESUME_VOLUME_FADE_MS = 200L;
     protected Map<String, String> mHeaders;//当前视频地址的请求头
     protected AssetFileDescriptor mAssetFileDescriptor;//assets文件
 
@@ -490,9 +499,15 @@ public class VideoView<P extends AbstractPlayer> extends FrameLayout
     }
 
     /**
-     * 播放状态下开始播放
+     * 播放状态下开始播放。从暂停恢复时先把音量从 0 渐到正常，约 0.2 秒。
      */
     protected void startInPlaybackState() {
+        boolean fromPause = mCurrentPlayState == STATE_PAUSED;
+        if (fromPause) {
+            prepareResumeVolumeFade();
+        } else {
+            cancelVolumeFadeIn(true);
+        }
         mMediaPlayer.start();
         setPlayState(STATE_PLAYING);
         if (mAudioFocusHelper != null && !isMute()) {
@@ -508,6 +523,7 @@ public class VideoView<P extends AbstractPlayer> extends FrameLayout
     public void pause() {
         if (isInPlaybackState()
                 && mMediaPlayer.isPlaying()) {
+            cancelVolumeFadeIn(true);
             mMediaPlayer.pause();
             setPlayState(STATE_PAUSED);
             if (mAudioFocusHelper != null && !isMute()) {
@@ -560,6 +576,7 @@ public class VideoView<P extends AbstractPlayer> extends FrameLayout
     }
 
     private void resumePlay(){
+        prepareResumeVolumeFade();
         mMediaPlayer.start();
         setPlayState(STATE_PLAYING);
         if (mAudioFocusHelper != null && !isMute()) {
@@ -567,11 +584,82 @@ public class VideoView<P extends AbstractPlayer> extends FrameLayout
         }
         mPlayerContainer.setKeepScreenOn(true);
     }
+
+    /**
+     * 暂停再播：音量先置 0，再在 {@link #RESUME_VOLUME_FADE_MS} 内线性抬到目标音量。
+     * 静音时保持 0，不做渐变。
+     */
+    private void prepareResumeVolumeFade() {
+        cancelVolumeFadeIn(false);
+        if (mMediaPlayer == null) {
+            return;
+        }
+        if (isMute()) {
+            mMediaPlayer.setVolume(0f, 0f);
+            return;
+        }
+        mMediaPlayer.setVolume(0f, 0f);
+        final ValueAnimator animator = ValueAnimator.ofFloat(0f, 1f);
+        animator.setDuration(RESUME_VOLUME_FADE_MS);
+        animator.setInterpolator(new LinearInterpolator());
+        animator.addUpdateListener(new ValueAnimator.AnimatorUpdateListener() {
+            @Override
+            public void onAnimationUpdate(ValueAnimator animation) {
+                if (mMediaPlayer == null || isMute() || mVolumeFadeIn != animation) {
+                    return;
+                }
+                Object raw = animation.getAnimatedValue();
+                if (!(raw instanceof Float)) {
+                    return;
+                }
+                float volume = (Float) raw;
+                mMediaPlayer.setVolume(volume, volume);
+            }
+        });
+        animator.addListener(new AnimatorListenerAdapter() {
+            @Override
+            public void onAnimationEnd(Animator animation) {
+                if (mVolumeFadeIn == animator) {
+                    mVolumeFadeIn = null;
+                }
+                if (mMediaPlayer != null && !isMute()) {
+                    mMediaPlayer.setVolume(1f, 1f);
+                }
+            }
+
+            @Override
+            public void onAnimationCancel(Animator animation) {
+                if (mVolumeFadeIn == animator) {
+                    mVolumeFadeIn = null;
+                }
+            }
+        });
+        mVolumeFadeIn = animator;
+        animator.start();
+    }
+
+    /**
+     * 停掉音量渐入。
+     *
+     * @param restoreTarget true 时把音量立刻设回静音/满音量，避免停在半音
+     */
+    private void cancelVolumeFadeIn(boolean restoreTarget) {
+        ValueAnimator animator = mVolumeFadeIn;
+        mVolumeFadeIn = null;
+        if (animator != null) {
+            animator.cancel();
+        }
+        if (restoreTarget && mMediaPlayer != null) {
+            float volume = isMute() ? 0f : 1f;
+            mMediaPlayer.setVolume(volume, volume);
+        }
+    }
     /**
      * 释放播放器
      */
     public void release() {
         abortAudioHold(false);
+        cancelVolumeFadeIn(false);
         if (!isInIdleState()) {
             //释放播放器
             if (mMediaPlayer != null) {
@@ -725,6 +813,7 @@ public class VideoView<P extends AbstractPlayer> extends FrameLayout
     @Override
     public void setMute(boolean isMute) {
         this.mIsMute = isMute;
+        cancelVolumeFadeIn(false);
         if (mMediaPlayer != null) {
             float volume = isMute ? 0.0f : 1.0f;
             mMediaPlayer.setVolume(volume, volume);
