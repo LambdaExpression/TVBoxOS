@@ -79,12 +79,12 @@ public final class VideoColorHelper {
     }
 
     /**
-     * @return 当前持久化的模式；非法值退回默认
+     * @return 当前持久化的模式；未配置或非法值默认用夜景
      */
     public static int currentMode() {
-        int mode = Hawk.get(HawkConfig.VIDEO_COLOR_MODE, MODE_DEFAULT);
+        int mode = Hawk.get(HawkConfig.VIDEO_COLOR_MODE, MODE_NIGHT);
         if (mode < MODE_DEFAULT || mode > MODE_CUSTOM) {
-            return MODE_DEFAULT;
+            return MODE_NIGHT;
         }
         return mode;
     }
