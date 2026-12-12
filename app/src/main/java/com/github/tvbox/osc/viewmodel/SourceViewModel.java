@@ -126,14 +126,17 @@ public class SourceViewModel extends ViewModel {
         }
     };
 
+    /**
+     * 缓存首页分类。分类名始终落盘，保证下次冷启动先画出 tag，不必等网络。
+     * 带 action 的推荐片单不进磁盘，避免下次点到过期动作；内存里仍可暂存本进程使用。
+     */
     private static void cacheSort(String sourceKey, AbsSortXml sortXml) {
         attachSortSource(sourceKey, sortXml);
-        if (hasActionSort(sortXml)) {
-            return;
-        }
         persistSort(sourceKey, sortXml);
         SourceBean sourceBean = ApiConfig.get().getSource(sourceKey);
-        if (Hawk.get(HawkConfig.HOME_REC, HawkConfig.DEFAULT_HOME_REC) == 1 && !hasHomeRecVideos(sortXml)) {
+        int homeRec = Hawk.get(HawkConfig.HOME_REC, HawkConfig.DEFAULT_HOME_REC);
+        // 数据源推荐模式：至少要有分类或推荐片，才值得放进内存
+        if (homeRec == 1 && !hasHomeRecVideos(sortXml) && !hasSortClasses(sortXml)) {
             return;
         }
         if (!shouldBypassSortCache(sourceKey, sourceBean)) {
@@ -233,6 +236,7 @@ public class SourceViewModel extends ViewModel {
 
     /**
      * 先取出能立刻显示的首页分类和站点推荐。内存优先，没有再读磁盘。
+     * 只要有分类名就可以先画 tag；推荐片稍后由网络补。
      * 豆瓣热播没有分类缓存、但有热播缓存时，返回空分类，让主页先把热播画出来。
      */
     private AbsSortXml loadSortPreview(String sourceKey, SourceBean sourceBean) {
@@ -240,7 +244,8 @@ public class SourceViewModel extends ViewModel {
             AbsSortXml cached = sortCache.get(sourceKey);
             if (cached != null) {
                 int homeRec = Hawk.get(HawkConfig.HOME_REC, HawkConfig.DEFAULT_HOME_REC);
-                if (homeRec != 1 || hasHomeRecVideos(cached)) {
+                // 数据源推荐：有片单或至少有分类，都可先上屏
+                if (homeRec != 1 || hasHomeRecVideos(cached) || hasSortClasses(cached)) {
                     return cached;
                 }
             }
@@ -276,10 +281,12 @@ public class SourceViewModel extends ViewModel {
     }
 
     /**
-     * 把分类和站点推荐写成一份小 JSON。带点击动作的列表不缓存，避免下次点到过期动作。
+     * 把分类和站点推荐写成一份小 JSON。
+     * 分类名总是写；带 action 的推荐片跳过，避免下次点到过期动作。以前整份因 action 不落盘，
+     * 会导致二次打开又要等网络才出 tag。
      */
     private static void persistSort(String sourceKey, AbsSortXml sortXml) {
-        if (TextUtils.isEmpty(sourceKey) || sortXml == null || hasActionSort(sortXml)) {
+        if (TextUtils.isEmpty(sourceKey) || sortXml == null) {
             return;
         }
         try {
@@ -306,6 +313,10 @@ public class SourceViewModel extends ViewModel {
                     if (video == null) {
                         continue;
                     }
+                    // 带动作的卡片不落盘
+                    if (video.action != null) {
+                        continue;
+                    }
                     if (count >= 80) {
                         break;
                     }
@@ -315,9 +326,6 @@ public class SourceViewModel extends ViewModel {
                     item.addProperty("pic", video.pic == null ? "" : video.pic);
                     item.addProperty("note", video.note == null ? "" : video.note);
                     item.addProperty("sourceKey", TextUtils.isEmpty(video.sourceKey) ? sourceKey : video.sourceKey);
-                    if (video.action != null) {
-                        item.addProperty("action", video.action);
-                    }
                     videos.add(item);
                     count++;
                 }
@@ -329,6 +337,10 @@ public class SourceViewModel extends ViewModel {
             root.add("videos", videos);
             Hawk.put(sortCacheHawkKey(sourceKey), root.toString());
             rememberSortCacheKey(sourceKey);
+            LOG.i("echo-home-sort-cache-save key=" + sourceKey
+                    + " classes=" + classes.size()
+                    + " videos=" + videos.size()
+                    + " skippedAction=" + hasActionSort(sortXml));
         } catch (Throwable th) {
             LOG.e("echo-home-sort-cache-save: " + sourceKey + " " + th.getMessage());
         }
@@ -460,6 +472,19 @@ public class SourceViewModel extends ViewModel {
         return sortXml != null && sortXml.videoList != null && !sortXml.videoList.isEmpty();
     }
 
+    /** 是否有可显示的分类 tag（不含「我的」占位，占位由界面补）。 */
+    private static boolean hasSortClasses(AbsSortXml sortXml) {
+        if (sortXml == null || sortXml.classes == null || sortXml.classes.sortList == null) {
+            return false;
+        }
+        for (MovieSort.SortData sort : sortXml.classes.sortList) {
+            if (sort != null && !TextUtils.isEmpty(sort.id) && !"my0".equals(sort.id)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     private static boolean hasActionVideo(List<Movie.Video> videos) {
         if (videos == null) return false;
         for (Movie.Video video : videos) {
@@ -566,7 +591,15 @@ public class SourceViewModel extends ViewModel {
         AbsSortXml preview = loadSortPreview(sourceKey, sourceBean);
         final boolean hadPreview = preview != null;
         if (hadPreview) {
+            int classCount = preview.classes != null && preview.classes.sortList != null
+                    ? preview.classes.sortList.size() : 0;
+            int videoCount = preview.videoList != null ? preview.videoList.size() : 0;
+            LOG.i("echo-home-sort-preview key=" + sourceKey
+                    + " classes=" + classCount
+                    + " videos=" + videoCount);
             postSortResult(sourceKey, copyForPreview(preview));
+        } else {
+            LOG.i("echo-home-sort-preview-miss key=" + sourceKey);
         }
 
         final int type = sourceBean.getType();
