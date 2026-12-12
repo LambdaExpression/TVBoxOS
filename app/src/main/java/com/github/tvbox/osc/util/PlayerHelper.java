@@ -93,6 +93,8 @@ public class PlayerHelper {
             videoView.setRenderViewFactory(renderViewFactory);
             videoView.setScreenScaleType(scale);
             videoView.setColorMatrix(VideoColorHelper.currentMatrix());
+            VideoDynamicColorController.get().attach(videoView);
+            VideoDynamicColorController.get().syncWithPlayback();
         }
     }
 
@@ -142,6 +144,8 @@ public class PlayerHelper {
         videoView.setPlayerFactory(playerFactory);
         videoView.setRenderViewFactory(renderViewFactory);
         videoView.setColorMatrix(VideoColorHelper.currentMatrix());
+        VideoDynamicColorController.get().attach(videoView);
+        VideoDynamicColorController.get().syncWithPlayback();
     }
 
 

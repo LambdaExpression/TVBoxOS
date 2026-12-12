@@ -1,9 +1,11 @@
 package com.github.tvbox.osc.ui.dialog;
 
 import android.content.Context;
+import android.content.DialogInterface;
 import android.widget.TextView;
 
 import androidx.annotation.NonNull;
+import androidx.annotation.Nullable;
 
 import com.github.tvbox.osc.R;
 import com.github.tvbox.osc.util.FastClickCheckUtil;
@@ -15,7 +17,8 @@ import java.util.Locale;
 
 /**
  * 自定义画面增强：亮度、对比度、饱和度、色温。
- * 用 +/- 步进，适配电视遥控；改动即时写入 Hawk。
+ * 用 +/- 步进，适配电视遥控；步进即时写入 Hawk 便于预览；
+ * 点「确定」才视为选中自定义模式，返回键取消则不改模式。
  */
 public class VideoColorDialog extends BaseDialog {
     /** 亮度每步 0.5%（内部 0.005）。 */
@@ -25,9 +28,19 @@ public class VideoColorDialog extends BaseDialog {
     /** 对比度/饱和度每步 0.02。 */
     private static final float SCALE_STEP = 0.02f;
 
-    /** 关闭后回调，用于刷新设置页文案。 */
+    /** 参数变化时回调（预览）。 */
     public interface OnChangedListener {
         void onChanged();
+    }
+
+    /** 点确定后回调，调用方应 setMode(CUSTOM)。 */
+    public interface OnConfirmListener {
+        void onConfirm();
+    }
+
+    /** 未点确定关闭时回调，调用方应保持原模式。 */
+    public interface OnCancelListener {
+        void onCancel();
     }
 
     private TextView brightnessValue;
@@ -35,6 +48,10 @@ public class VideoColorDialog extends BaseDialog {
     private TextView saturationValue;
     private TextView temperatureValue;
     private OnChangedListener onChangedListener;
+    private OnConfirmListener onConfirmListener;
+    private OnCancelListener onCancelListener;
+    /** 是否已点确定；用于区分返回取消。 */
+    private boolean confirmed;
 
     public VideoColorDialog(@NonNull @NotNull Context context) {
         super(context);
@@ -52,7 +69,19 @@ public class VideoColorDialog extends BaseDialog {
         });
         findViewById(R.id.btnDone).setOnClickListener(v -> {
             FastClickCheckUtil.check(v);
+            confirmed = true;
+            if (onConfirmListener != null) {
+                onConfirmListener.onConfirm();
+            }
             dismiss();
+        });
+        setOnDismissListener(new DialogInterface.OnDismissListener() {
+            @Override
+            public void onDismiss(DialogInterface dialog) {
+                if (!confirmed && onCancelListener != null) {
+                    onCancelListener.onCancel();
+                }
+            }
         });
         refreshValues();
         findViewById(R.id.brightnessAdd).post(() -> findViewById(R.id.brightnessAdd).requestFocus());
@@ -61,8 +90,22 @@ public class VideoColorDialog extends BaseDialog {
     /**
      * @param listener 参数变化或重置后的回调，可为 null
      */
-    public void setOnChangedListener(OnChangedListener listener) {
+    public void setOnChangedListener(@Nullable OnChangedListener listener) {
         this.onChangedListener = listener;
+    }
+
+    /**
+     * @param listener 点确定后的回调，可为 null
+     */
+    public void setOnConfirmListener(@Nullable OnConfirmListener listener) {
+        this.onConfirmListener = listener;
+    }
+
+    /**
+     * @param listener 未确定关闭时的回调，可为 null
+     */
+    public void setOnCancelSelectListener(@Nullable OnCancelListener listener) {
+        this.onCancelListener = listener;
     }
 
     private void bindSteppers() {

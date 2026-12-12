@@ -1144,7 +1144,7 @@ public class ModelSettingFragment extends BaseLazyFragment {
     }
 
     /**
-     * 打开画面增强模式选择；选「自定义」再进参数调节对话框。
+     * 打开画面增强模式选择；点「自定义 / 动态」进二级。
      * 设置页改完后下次起播生效；播放中也可在控制栏实时切换。
      */
     private void openVideoColorSetting() {
@@ -1160,19 +1160,6 @@ public class ModelSettingFragment extends BaseLazyFragment {
         }
         SelectDialog<Integer> dialog = new SelectDialog<>(mActivity);
         dialog.setTip("请选择画面增强");
-        // 已选自定义时列表点同一项不会回调，用底部按钮再进调节
-        dialog.setAction("自定义调节", new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                FastClickCheckUtil.check(v);
-                VideoColorHelper.setMode(VideoColorHelper.MODE_CUSTOM);
-                if (tvVideoColor != null) {
-                    tvVideoColor.setText(VideoColorHelper.modeName(VideoColorHelper.MODE_CUSTOM));
-                }
-                dialog.dismiss();
-                openVideoColorCustomDialog();
-            }
-        });
         dialog.setAdapter(new SelectDialogAdapter.SelectDialogInterface<Integer>() {
             @Override
             public void click(Integer value, int pos) {
@@ -1180,13 +1167,19 @@ public class ModelSettingFragment extends BaseLazyFragment {
                     return;
                 }
                 int mode = modes.get(pos);
-                VideoColorHelper.setMode(mode);
-                if (tvVideoColor != null) {
-                    tvVideoColor.setText(VideoColorHelper.modeName(mode));
-                }
                 if (mode == VideoColorHelper.MODE_CUSTOM) {
                     dialog.dismiss();
                     openVideoColorCustomDialog();
+                    return;
+                }
+                if (mode == VideoColorHelper.MODE_DYNAMIC) {
+                    dialog.dismiss();
+                    openVideoColorDynamicLevelDialog();
+                    return;
+                }
+                VideoColorHelper.setMode(mode);
+                if (tvVideoColor != null) {
+                    tvVideoColor.setText(VideoColorHelper.modeName(mode));
                 }
             }
 
@@ -1195,7 +1188,11 @@ public class ModelSettingFragment extends BaseLazyFragment {
                 if (val == null || val < 0 || val >= modes.size()) {
                     return VideoColorHelper.modeName(VideoColorHelper.MODE_DEFAULT);
                 }
-                return VideoColorHelper.modeName(modes.get(val));
+                int mode = modes.get(val);
+                if (mode == VideoColorHelper.MODE_DYNAMIC) {
+                    return "动态";
+                }
+                return VideoColorHelper.modeName(mode);
             }
         }, new DiffUtil.ItemCallback<Integer>() {
             @Override
@@ -1211,10 +1208,64 @@ public class ModelSettingFragment extends BaseLazyFragment {
         dialog.show();
     }
 
-    /** 打开自定义亮度/对比度/饱和度/色温调节。 */
+    /** 动态强度：弱 / 中 / 强。 */
+    private void openVideoColorDynamicLevelDialog() {
+        List<Integer> levels = VideoColorHelper.dynamicLevels();
+        int current = VideoColorHelper.currentDynamicLevel();
+        int defaultPos = 0;
+        ArrayList<Integer> positions = new ArrayList<>();
+        for (int i = 0; i < levels.size(); i++) {
+            positions.add(i);
+            if (levels.get(i) == current) {
+                defaultPos = i;
+            }
+        }
+        SelectDialog<Integer> dialog = new SelectDialog<>(mActivity);
+        dialog.setTip("请选择动态强度");
+        dialog.setAdapter(new SelectDialogAdapter.SelectDialogInterface<Integer>() {
+            @Override
+            public void click(Integer value, int pos) {
+                if (value == null || pos < 0 || pos >= levels.size()) {
+                    return;
+                }
+                int level = levels.get(pos);
+                VideoColorHelper.setDynamicLevel(level);
+                VideoColorHelper.setMode(VideoColorHelper.MODE_DYNAMIC);
+                if (tvVideoColor != null) {
+                    tvVideoColor.setText(VideoColorHelper.modeName(VideoColorHelper.MODE_DYNAMIC));
+                }
+                dialog.dismiss();
+            }
+
+            @Override
+            public String getDisplay(Integer val) {
+                if (val == null || val < 0 || val >= levels.size()) {
+                    return VideoColorHelper.dynamicLevelName(VideoColorHelper.DYNAMIC_LEVEL_MEDIUM);
+                }
+                return VideoColorHelper.dynamicLevelName(levels.get(val));
+            }
+        }, new DiffUtil.ItemCallback<Integer>() {
+            @Override
+            public boolean areItemsTheSame(@NonNull @NotNull Integer oldItem, @NonNull @NotNull Integer newItem) {
+                return oldItem.intValue() == newItem.intValue();
+            }
+
+            @Override
+            public boolean areContentsTheSame(@NonNull @NotNull Integer oldItem, @NonNull @NotNull Integer newItem) {
+                return oldItem.intValue() == newItem.intValue();
+            }
+        }, positions, defaultPos);
+        dialog.show();
+    }
+
+    /**
+     * 打开自定义亮度/对比度/饱和度/色温调节。
+     * 点确定才选中自定义；返回取消不改模式。
+     */
     private void openVideoColorCustomDialog() {
         VideoColorDialog colorDialog = new VideoColorDialog(mActivity);
-        colorDialog.setOnChangedListener(() -> {
+        colorDialog.setOnConfirmListener(() -> {
+            VideoColorHelper.setMode(VideoColorHelper.MODE_CUSTOM);
             if (tvVideoColor != null) {
                 tvVideoColor.setText(VideoColorHelper.modeName(VideoColorHelper.MODE_CUSTOM));
             }

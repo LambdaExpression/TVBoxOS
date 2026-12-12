@@ -95,11 +95,12 @@ public class SelectDialogAdapter<T> extends ListAdapter<T, SelectDialogAdapter.S
         holder.itemView.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
-                if (position == select)
-                    return;
-                notifyItemChanged(select);
-                select = position;
-                notifyItemChanged(select);
+                // 已选项再点仍回调：画面增强「自定义/动态」需再次进入二级调节
+                if (position != select) {
+                    notifyItemChanged(select);
+                    select = position;
+                    notifyItemChanged(select);
+                }
                 dialogInterface.click(value, position);
             }
         });

@@ -53,6 +53,7 @@ import com.github.tvbox.osc.util.PlayerHelper;
 import com.github.tvbox.osc.util.ScreenUtils;
 import com.github.tvbox.osc.util.SubtitleHelper;
 import com.github.tvbox.osc.util.VideoColorHelper;
+import com.github.tvbox.osc.util.VideoDynamicColorController;
 import com.github.tvbox.osc.util.VideoParseRuler;
 import com.github.tvbox.osc.util.thunder.Jianpian;
 import com.github.tvbox.osc.util.thunder.Thunder;
@@ -1077,6 +1078,7 @@ public class VodController extends BaseController {
     /**
      * 播放中切换画面增强；选完立刻套到当前画面，方便暂停时对照效果。
      * Surface 渲染下 ColorFilter 无效，开启增强后下次起播会由 PlayerHelper 强制 Texture。
+     * 点「自定义 / 动态」进二级，不立刻改模式；自定义需点确定才选中。
      */
     private void showVideoColorDialog() {
         List<Integer> modes = VideoColorHelper.modes();
@@ -1091,17 +1093,6 @@ public class VodController extends BaseController {
         }
         SelectDialog<Integer> dialog = new SelectDialog<>(mActivity);
         dialog.setTip("请选择画面增强");
-        dialog.setAction("自定义调节", new OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                FastClickCheckUtil.check(v);
-                VideoColorHelper.setMode(VideoColorHelper.MODE_CUSTOM);
-                updateVideoColorBtn();
-                applyVideoColor();
-                dialog.dismiss();
-                openVideoColorCustomDialog();
-            }
-        });
         dialog.setAdapter(new SelectDialogAdapter.SelectDialogInterface<Integer>() {
             @Override
             public void click(Integer value, int pos) {
@@ -1109,13 +1100,19 @@ public class VodController extends BaseController {
                     return;
                 }
                 int mode = modes.get(pos);
-                VideoColorHelper.setMode(mode);
-                updateVideoColorBtn();
-                applyVideoColor();
                 if (mode == VideoColorHelper.MODE_CUSTOM) {
                     dialog.dismiss();
                     openVideoColorCustomDialog();
+                    return;
                 }
+                if (mode == VideoColorHelper.MODE_DYNAMIC) {
+                    dialog.dismiss();
+                    openVideoColorDynamicLevelDialog();
+                    return;
+                }
+                VideoColorHelper.setMode(mode);
+                updateVideoColorBtn();
+                applyVideoColor();
             }
 
             @Override
@@ -1123,7 +1120,11 @@ public class VodController extends BaseController {
                 if (val == null || val < 0 || val >= modes.size()) {
                     return VideoColorHelper.modeName(VideoColorHelper.MODE_DEFAULT);
                 }
-                return VideoColorHelper.modeName(modes.get(val));
+                int mode = modes.get(val);
+                if (mode == VideoColorHelper.MODE_DYNAMIC) {
+                    return "动态";
+                }
+                return VideoColorHelper.modeName(mode);
             }
         }, new DiffUtil.ItemCallback<Integer>() {
             @Override
@@ -1139,22 +1140,88 @@ public class VodController extends BaseController {
         dialog.show();
     }
 
-    /** 打开自定义四参数调节；每步改动都立刻反映到当前画面。 */
+    /**
+     * 动态强度二级选择：弱 / 中 / 强；选中后才写入动态模式。
+     */
+    private void openVideoColorDynamicLevelDialog() {
+        List<Integer> levels = VideoColorHelper.dynamicLevels();
+        int current = VideoColorHelper.currentDynamicLevel();
+        int defaultPos = 0;
+        ArrayList<Integer> positions = new ArrayList<>();
+        for (int i = 0; i < levels.size(); i++) {
+            positions.add(i);
+            if (levels.get(i) == current) {
+                defaultPos = i;
+            }
+        }
+        SelectDialog<Integer> dialog = new SelectDialog<>(mActivity);
+        dialog.setTip("请选择动态强度");
+        dialog.setAdapter(new SelectDialogAdapter.SelectDialogInterface<Integer>() {
+            @Override
+            public void click(Integer value, int pos) {
+                if (value == null || pos < 0 || pos >= levels.size()) {
+                    return;
+                }
+                int level = levels.get(pos);
+                VideoColorHelper.setDynamicLevel(level);
+                VideoColorHelper.setMode(VideoColorHelper.MODE_DYNAMIC);
+                updateVideoColorBtn();
+                applyVideoColor();
+                dialog.dismiss();
+            }
+
+            @Override
+            public String getDisplay(Integer val) {
+                if (val == null || val < 0 || val >= levels.size()) {
+                    return VideoColorHelper.dynamicLevelName(VideoColorHelper.DYNAMIC_LEVEL_MEDIUM);
+                }
+                return VideoColorHelper.dynamicLevelName(levels.get(val));
+            }
+        }, new DiffUtil.ItemCallback<Integer>() {
+            @Override
+            public boolean areItemsTheSame(@NonNull @NotNull Integer oldItem, @NonNull @NotNull Integer newItem) {
+                return oldItem.intValue() == newItem.intValue();
+            }
+
+            @Override
+            public boolean areContentsTheSame(@NonNull @NotNull Integer oldItem, @NonNull @NotNull Integer newItem) {
+                return oldItem.intValue() == newItem.intValue();
+            }
+        }, positions, defaultPos);
+        dialog.show();
+    }
+
+    /**
+     * 打开自定义四参数调节；步进即时预览，点确定才选中自定义；返回则恢复原模式画面。
+     */
     private void openVideoColorCustomDialog() {
         VideoColorDialog colorDialog = new VideoColorDialog(mActivity);
         colorDialog.setOnChangedListener(() -> {
+            if (mControlWrapper == null) {
+                return;
+            }
+            // 预览自定义矩阵，尚未 setMode
+            mControlWrapper.setColorMatrix(VideoColorHelper.matrixForMode(VideoColorHelper.MODE_CUSTOM));
+        });
+        colorDialog.setOnConfirmListener(() -> {
+            VideoColorHelper.setMode(VideoColorHelper.MODE_CUSTOM);
             updateVideoColorBtn();
+            applyVideoColor();
+        });
+        colorDialog.setOnCancelSelectListener(() -> {
             applyVideoColor();
         });
         colorDialog.show();
     }
 
-    /** 把当前 Hawk 中的画面增强矩阵套到正在播的 VideoView。 */
+    /** 把当前 Hawk 中的画面增强矩阵套到正在播的 VideoView，并同步动态采样启停。 */
     private void applyVideoColor() {
         if (mControlWrapper == null) {
             return;
         }
+        VideoDynamicColorController.get().attach(mControlWrapper);
         mControlWrapper.setColorMatrix(VideoColorHelper.currentMatrix());
+        VideoDynamicColorController.get().syncWithPlayback();
     }
 
     /** 控制栏入口固定叫「画面增强」，当前模式在弹窗里选，避免和「默认/自定义」等其它按钮撞名。 */
@@ -1613,10 +1680,15 @@ public class VodController extends BaseController {
         videoPlayState = playState;
         switch (playState) {
             case VideoView.STATE_IDLE:
+                VideoDynamicColorController.get().stop();
                 break;
             case VideoView.STATE_PLAYING:
                 initLandscapePortraitBtnInfo();
                 startProgress();
+                if (mControlWrapper != null) {
+                    VideoDynamicColorController.get().attach(mControlWrapper);
+                }
+                VideoDynamicColorController.get().syncWithPlayback();
                 break;
             case VideoView.STATE_PAUSED:
                 mTopRoot1.setVisibility(GONE);
@@ -1627,8 +1699,10 @@ public class VodController extends BaseController {
                 }
                 showPauseRoot();
                 mPlayTitle.setVisibility(VISIBLE);
+                VideoDynamicColorController.get().stop();
                 break;
             case VideoView.STATE_ERROR:
+                VideoDynamicColorController.get().stop();
                 listener.errReplay();
                 break;
             case VideoView.STATE_PREPARED:
@@ -1642,6 +1716,7 @@ public class VodController extends BaseController {
                 mPlayLoadNetSpeed.setVisibility(GONE);
                 break;
             case VideoView.STATE_PLAYBACK_COMPLETED:
+                VideoDynamicColorController.get().stop();
                 listener.playNext(true);
                 break;
         }
