@@ -235,6 +235,43 @@ public class SourceViewModel extends ViewModel {
     }
 
     /**
+     * 给首页在爬虫包尚未就绪时先画本地分类/推荐。不发起网络请求。
+     *
+     * @param sourceKey 首页源 key
+     * @return 有可展示的缓存时返回 true
+     */
+    public boolean postCachedSortPreview(String sourceKey) {
+        if (TextUtils.isEmpty(sourceKey)) {
+            return false;
+        }
+        SourceBean sourceBean = ApiConfig.get().getSource(sourceKey);
+        AbsSortXml preview = loadSortPreview(sourceKey, sourceBean);
+        if (preview == null) {
+            LOG.i("echo-home-sort-early-miss key=" + sourceKey);
+            return false;
+        }
+        if (!hasSortClasses(preview) && !hasHomeRecVideos(preview)) {
+            LOG.i("echo-home-sort-early-empty key=" + sourceKey);
+            return false;
+        }
+        int classCount = preview.classes != null && preview.classes.sortList != null
+                ? preview.classes.sortList.size() : 0;
+        int videoCount = preview.videoList != null ? preview.videoList.size() : 0;
+        LOG.i("echo-home-sort-early key=" + sourceKey
+                + " classes=" + classCount
+                + " videos=" + videoCount);
+        AbsSortXml copy = copyForPreview(preview);
+        attachSortSource(sourceKey, copy);
+        // 主线程用 setValue，保证早于随后的 getSort 先上屏，避免仍先只看到「主页」。
+        if (Looper.myLooper() == Looper.getMainLooper()) {
+            sortResult.setValue(copy);
+        } else {
+            sortResult.postValue(copy);
+        }
+        return true;
+    }
+
+    /**
      * 先取出能立刻显示的首页分类和站点推荐。内存优先，没有再读磁盘。
      * 只要有分类名就可以先画 tag；推荐片稍后由网络补。
      * 豆瓣热播没有分类缓存、但有热播缓存时，返回空分类，让主页先把热播画出来。
