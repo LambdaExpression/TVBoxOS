@@ -31,14 +31,28 @@ public class ApiHistoryDialog extends BaseDialog {
 
     public void setAdapter(ApiHistoryDialogAdapter.SelectDialogInterface sourceBeanSelectDialogInterface, List<String> data, int select) {
         ApiHistoryDialogAdapter adapter = new ApiHistoryDialogAdapter(sourceBeanSelectDialogInterface);
-        adapter.setData(data, select);
+        // 空列表也允许打开；无数据时不要滚动到非法下标。
+        final int safeSelect;
+        if (data == null || data.isEmpty()) {
+            safeSelect = 0;
+        } else if (select < 0) {
+            safeSelect = 0;
+        } else if (select >= data.size()) {
+            safeSelect = data.size() - 1;
+        } else {
+            safeSelect = select;
+        }
+        adapter.setData(data, safeSelect);
         TvRecyclerView tvRecyclerView = ((TvRecyclerView) findViewById(R.id.list));
         tvRecyclerView.setAdapter(adapter);
-        tvRecyclerView.setSelectedPosition(select);
+        if (data == null || data.isEmpty()) {
+            return;
+        }
+        tvRecyclerView.setSelectedPosition(safeSelect);
         tvRecyclerView.post(new Runnable() {
             @Override
             public void run() {
-                tvRecyclerView.scrollToPosition(select);
+                tvRecyclerView.scrollToPosition(safeSelect);
             }
         });
     }

@@ -17,6 +17,7 @@ import com.github.tvbox.osc.util.AppManager;
 import com.github.tvbox.osc.util.EpgUtil;
 import com.github.tvbox.osc.util.FileUtils;
 import com.github.tvbox.osc.util.HawkConfig;
+import com.github.tvbox.osc.util.HistoryHelper;
 import com.github.tvbox.osc.util.LOG;
 import com.github.tvbox.osc.util.LoginQrHelper;
 import com.github.tvbox.osc.util.OkGoHelper;
@@ -128,6 +129,11 @@ public class App extends MultiDexApplication {
         // 只在从未写入过配置地址时落默认订阅，避免覆盖用户后来保存的地址或清空操作。
         if (!Hawk.contains(HawkConfig.API_URL)) {
             Hawk.put(HawkConfig.API_URL, HawkConfig.DEFAULT_API_URL);
+        }
+        // 默认/当前配置地址作为历史首条；用户删光之前列表不应为空。
+        String apiUrl = Hawk.get(HawkConfig.API_URL, "");
+        if (apiUrl != null && !apiUrl.isEmpty()) {
+            HistoryHelper.setApiHistory(apiUrl);
         }
     }
 

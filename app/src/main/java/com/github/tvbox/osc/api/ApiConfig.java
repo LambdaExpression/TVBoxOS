@@ -330,6 +330,8 @@ public class ApiConfig {
         }
         clearApiLinesIfUnmatched(apiUrl);
         parseJson(apiUrl, json);
+        // 实际用过的配置写入历史，设置页「配置历史」才能点开。
+        HistoryHelper.setApiHistory(apiUrl);
         synchronized (configUpdateLock) {
             shownConfigBody = json;
             shownConfigUrl = apiUrl;
@@ -381,6 +383,7 @@ public class ApiConfig {
                         return;
                     }
                     parseJson(apiUrl, json);
+                    HistoryHelper.setApiHistory(apiUrl);
                     synchronized (configUpdateLock) {
                         shownConfigBody = json;
                         shownConfigUrl = apiUrl;
