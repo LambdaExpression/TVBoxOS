@@ -10,6 +10,7 @@ import android.content.DialogInterface;
 import android.content.Intent;
 import android.os.Bundle;
 import android.os.Handler;
+import android.text.TextUtils;
 import android.util.TypedValue;
 import android.view.KeyEvent;
 import android.view.View;
@@ -360,6 +361,12 @@ public class HomeActivity extends BaseActivity {
                     finishHomeSortRefresh();
                     return;
                 }
+                // 早到的本地缓存和稍后 getSort 再次投递的同一份预览，不要整页拆掉重建。
+                if (absXml != null && absXml.fromCache && sign.equals(shownHomeSortSign) && hasCachedHomeTagsOnScreen()) {
+                    homeSortAwaitingRefresh = true;
+                    homeSortLoading = false;
+                    return;
+                }
                 SourceBean home = ApiConfig.get().getHomeSourceBean();
                 showSuccess();
                 clearHomePages();
@@ -464,7 +471,11 @@ public class HomeActivity extends BaseActivity {
     private void initData() {
         if (dataInitOk && jarInitOk) {
             showHomeShell();
-            loadHomeSort(false);
+            // 无爬虫或 jar 已就绪时也会走这里；先画本地分类，再后台刷新。
+            applyCachedHomeSortEarly();
+            // 已经用本地分类画过 tag 时，网络刷新保留当前画面，避免闪一下再重建。
+            boolean keepCached = homeSortAwaitingRefresh || hasCachedHomeTagsOnScreen();
+            loadHomeSort(keepCached);
             if (hasPermission(Manifest.permission.WRITE_EXTERNAL_STORAGE)) {
                 LOG.e("有");
             } else {
@@ -478,6 +489,8 @@ public class HomeActivity extends BaseActivity {
         // 订阅已经解析进内存就先进入首页。爬虫包和分类还在后台，不再盖一层全屏转圈。
         if (dataInitOk) {
             showHomeShell();
+            // 分类缓存不依赖爬虫包；等 jar 再画会让二次打开先只剩「主页」。
+            applyCachedHomeSortEarly();
         } else {
             tvNameAnimation();
             showLoading();
@@ -1150,6 +1163,44 @@ public class HomeActivity extends BaseActivity {
             initViewPager(null);
         }
         LOG.i("echo-home-shell");
+    }
+
+    /**
+     * 配置一就绪就尝试用磁盘/内存里的分类缓存画出 tag 和推荐。
+     * 不必等 jar：缓存展示不调用爬虫；jar 好后再走 loadHomeSort 后台刷新。
+     */
+    private void applyCachedHomeSortEarly() {
+        if (isActivityUnavailable()) {
+            return;
+        }
+        if (hasCachedHomeTagsOnScreen()) {
+            return;
+        }
+        SourceBean home = ApiConfig.get().getHomeSourceBean();
+        if (home == null || TextUtils.isEmpty(home.getKey())) {
+            return;
+        }
+        homeSortPending = true;
+        loadingSourceKey = home.getKey();
+        boolean posted = sourceViewModel.postCachedSortPreview(home.getKey());
+        if (!posted) {
+            homeSortPending = false;
+            loadingSourceKey = null;
+        }
+    }
+
+    /** 当前顶栏是否已经不止「主页」占位，说明本地分类已经上过屏。 */
+    private boolean hasCachedHomeTagsOnScreen() {
+        List<MovieSort.SortData> data = sortAdapter.getData();
+        if (data == null || data.size() <= 1) {
+            return false;
+        }
+        for (MovieSort.SortData sort : data) {
+            if (sort != null && sort.id != null && !"my0".equals(sort.id)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /**
