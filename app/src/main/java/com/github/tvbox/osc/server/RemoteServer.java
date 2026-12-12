@@ -345,9 +345,12 @@ public class RemoteServer extends NanoHTTPD {
      * 接收网页端传到 TVBox/Transfer 的文件。
      * NanoHTTPD 只有带 Content-Type 的 multipart 字段才会进 files；网页侧需显式带类型。
      * 失败返回 JSON 错误，避免进度条走完却假成功、列表仍空。
+     * 成功/失败都写运行日志，便于设置页与 /log 排查「进度满了列表却空」。
      */
     private Response handleTransferUpload(Map<String, String> params, Map<String, String> files) {
         JsonObject result = new JsonObject();
+        LOG.i("transfer/upload: begin keys=" + (files == null ? "null" : files.keySet().toString())
+                + " name=" + (params == null ? "" : params.get("name")));
         if (files == null || files.isEmpty()) {
             LOG.e("transfer/upload: files map empty, multipart 可能未识别为文件字段");
             result.addProperty("ok", false);
@@ -357,16 +360,19 @@ public class RemoteServer extends NanoHTTPD {
         String preferredName = safeTransferName(params != null ? params.get("name") : null);
         int saved = 0;
         String lastName = "";
+        String lastPath = "";
         try {
             File dir = getTransferDirectory();
             if (dir == null || !dir.exists() || !dir.isDirectory()) {
+                LOG.e("transfer/upload: dir missing path=" + (dir == null ? "null" : dir.getAbsolutePath()));
                 result.addProperty("ok", false);
-                result.addProperty("error", "无法创建目录 TVBox/Transfer，请先授予存储权限");
+                result.addProperty("error", "无法创建传输目录，请先授予存储权限");
                 return NanoHTTPD.newFixedLengthResponse(Response.Status.INTERNAL_ERROR, "application/json; charset=utf-8", result.toString());
             }
             if (!dir.canWrite()) {
+                LOG.e("transfer/upload: dir not writable path=" + dir.getAbsolutePath());
                 result.addProperty("ok", false);
-                result.addProperty("error", "目录不可写，请授予存储权限后重试");
+                result.addProperty("error", "目录不可写：" + dir.getAbsolutePath());
                 return NanoHTTPD.newFixedLengthResponse(Response.Status.INTERNAL_ERROR, "application/json; charset=utf-8", result.toString());
             }
             for (Map.Entry<String, String> entry : files.entrySet()) {
@@ -399,15 +405,18 @@ public class RemoteServer extends NanoHTTPD {
                     }
                 }
                 lastName = target.getName();
+                lastPath = target.getAbsolutePath();
                 transferProgressName = lastName;
                 transferProgress = 100;
                 saved++;
+                LOG.i("transfer/upload: saved name=" + lastName + " size=" + target.length() + " path=" + lastPath);
                 if (tmp.exists()) {
                     //noinspection ResultOfMethodCallIgnored
                     tmp.delete();
                 }
             }
             if (saved <= 0) {
+                LOG.e("transfer/upload: no file saved, keys=" + files.keySet());
                 result.addProperty("ok", false);
                 result.addProperty("error", "没有可保存的文件");
                 return NanoHTTPD.newFixedLengthResponse(Response.Status.BAD_REQUEST, "application/json; charset=utf-8", result.toString());
@@ -415,6 +424,7 @@ public class RemoteServer extends NanoHTTPD {
             result.addProperty("ok", true);
             result.addProperty("name", lastName);
             result.addProperty("saved", saved);
+            result.addProperty("path", lastPath);
             return NanoHTTPD.newFixedLengthResponse(Response.Status.OK, "application/json; charset=utf-8", result.toString());
         } catch (Throwable th) {
             LOG.e("transfer/upload", th);
@@ -425,27 +435,54 @@ public class RemoteServer extends NanoHTTPD {
     }
 
     /**
-     * 局域网文件传输落盘目录：外部存储 TVBox/Transfer。
-     * mkdirs 失败时打日志，调用方应检查返回目录是否可写。
+     * 局域网文件传输落盘目录。优先公共目录 TVBox/Transfer；不可写时回退到应用专属目录，
+     * 避免无存储权限时上传假成功、列表一直空却看不到原因。
      */
     public static File getTransferDirectory() {
+        File preferred = null;
         File storage = Environment.getExternalStorageDirectory();
-        if (storage == null) {
+        if (storage != null) {
+            preferred = new File(storage, "TVBox/Transfer");
+            if (!preferred.exists()) {
+                //noinspection ResultOfMethodCallIgnored
+                preferred.mkdirs();
+            }
+            if (preferred.exists() && preferred.isDirectory() && preferred.canWrite()) {
+                return preferred;
+            }
+            LOG.e("transfer: public dir not writable path="
+                    + preferred.getAbsolutePath()
+                    + " exists=" + preferred.exists()
+                    + " canWrite=" + preferred.canWrite());
+        } else {
             LOG.e("transfer: ExternalStorageDirectory is null");
-            File fallback = App.getInstance().getExternalFilesDir("Transfer");
-            if (fallback != null && !fallback.exists()) {
+        }
+
+        App app = App.getInstance();
+        File fallback = app != null ? app.getExternalFilesDir("Transfer") : null;
+        if (fallback != null) {
+            if (!fallback.exists()) {
                 //noinspection ResultOfMethodCallIgnored
                 fallback.mkdirs();
             }
-            return fallback != null ? fallback : App.getInstance().getFilesDir();
-        }
-        File dir = new File(storage, "TVBox/Transfer");
-        if (!dir.exists()) {
-            if (!dir.mkdirs()) {
-                LOG.e("transfer: mkdirs failed " + dir.getAbsolutePath());
+            if (fallback.exists() && fallback.isDirectory() && fallback.canWrite()) {
+                LOG.i("transfer: use app external Transfer path=" + fallback.getAbsolutePath());
+                return fallback;
             }
         }
-        return dir;
+        File internal = app != null ? new File(app.getFilesDir(), "Transfer") : null;
+        if (internal != null) {
+            if (!internal.exists()) {
+                //noinspection ResultOfMethodCallIgnored
+                internal.mkdirs();
+            }
+            if (internal.exists() && internal.isDirectory()) {
+                LOG.i("transfer: use app internal Transfer path=" + internal.getAbsolutePath());
+                return internal;
+            }
+        }
+        // 最后仍返回首选路径，让调用方用 canWrite/exists 给出明确错误
+        return preferred != null ? preferred : internal;
     }
 
     private static String safeTransferName(String value) {

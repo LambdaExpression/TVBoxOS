@@ -55,9 +55,11 @@ public class TransferActivity extends BaseActivity {
         status = findViewById(R.id.tvTransferStatus);
         address = ControlManager.get().getAddress(false);
         String page = address + "transfer.html";
-        addressView.setText("手机或电脑扫描二维码，或访问：\n" + page);
+        File transferDir = RemoteServer.getTransferDirectory();
+        String dirPath = transferDir != null ? transferDir.getAbsolutePath() : "(未知)";
+        addressView.setText("手机或电脑扫描二维码，或访问：\n" + page + "\n保存目录：" + dirPath);
         qr.setImageBitmap(QRCodeGen.generateBitmap(page, 420, 420));
-        // 无存储权限时网页上传会“进度满了但落盘失败”，进页就申请
+        // 无存储权限时网页上传会“进度满了但落盘失败”，进页就申请；即使拒绝也会回退到应用专属目录
         ensureStoragePermission();
         loadFiles();
     }
