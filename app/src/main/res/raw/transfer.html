@@ -3,9 +3,11 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="light dark">
 <title>TVBox 文件传输</title>
 <style>
 *{box-sizing:border-box}
+html{color-scheme:light dark}
 body{margin:0;background:#f5f7fa;color:#263238;font:16px sans-serif}
 .wrap{max-width:720px;margin:auto;padding:24px 16px}
 .panel{background:#fff;border-radius:12px;padding:22px;box-shadow:0 2px 12px #00000012}
@@ -22,6 +24,16 @@ h1{font-size:24px;margin:0 0 8px}
 .name{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;margin-right:12px}
 .del{border:0;background:#ffebee;color:#c62828;border-radius:6px;padding:7px 10px}
 .empty{color:#90a4ae;text-align:center;padding:22px 0}
+/* 浏览器暗黑模式下保证正文/列表可读，避免浅色主题硬编码字色贴在深色底上 */
+@media (prefers-color-scheme:dark){
+body{background:#111;color:#e8eaed}
+.panel{background:#1e1e1e;box-shadow:0 2px 12px #00000080}
+.hint,.status,.empty{color:#9aa0a6}
+.status.err{color:#f28b82}
+.progress{background:#333}
+.item{border-top-color:#333}
+.del{background:#3c2120;color:#f28b82}
+}
 </style>
 </head>
 <body>

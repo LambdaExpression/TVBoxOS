@@ -3,12 +3,62 @@ html {
   height: 100%;
   -webkit-tap-highlight-color: transparent;
 }
+/*
+ * 声明页面已自行适配明暗主题。
+ * 不声明时，Chrome 等会在 prefers-color-scheme: dark 下再强制反色，
+ * 与 WeUI 变量叠在一起，容易把文件列表、占位符弄成深色字+深色底。
+ */
+html {
+  color-scheme: light dark;
+}
 body {
   font-family: system-ui, -apple-system, Helvetica Neue, sans-serif;
+  /* 正文默认跟 WeUI 前景色走，标题等未单独设色的节点才能继承到 */
+  color: var(--weui-FG-0);
 }
 .page,
 body {
   background-color: var(--weui-BG-0);
+}
+/* 本地文件列表是 a.weui-cell，UA 链接色优先级高于 .weui-cell，暗色下会被压成深色难辨 */
+a.weui-cell,
+a.weui-cell:link,
+a.weui-cell:visited,
+a.weui-cell:hover,
+a.weui-cell:active {
+  color: var(--weui-FG-0);
+}
+a.weui-cell .weui-cell__desc {
+  color: var(--weui-FG-2);
+}
+.weui-form__title,
+.weui-form__desc {
+  color: var(--weui-FG-0);
+}
+/* 输入框/占位符显式跟主题色，避免继承被打断或浏览器控件自带深色字 */
+.weui-input,
+.weui-textarea {
+  color: var(--weui-FG-0);
+  -webkit-text-fill-color: var(--weui-FG-0);
+}
+.weui-input::-webkit-input-placeholder,
+.weui-textarea::-webkit-input-placeholder {
+  color: var(--weui-FG-2);
+  -webkit-text-fill-color: var(--weui-FG-2);
+}
+.weui-input::placeholder,
+.weui-textarea::placeholder {
+  color: var(--weui-FG-2);
+  -webkit-text-fill-color: var(--weui-FG-2);
+}
+/*
+ * 底栏图标是内联 SVG + currentColor，继承 tab 项的前景色：
+ * 未选中跟 --weui-FG-1，选中跟品牌绿；暗色模式下不再用深色 PNG 贴黑底。
+ */
+svg.weui-tabbar__icon {
+  display: block;
+  margin: 5px auto 2px;
+  flex-shrink: 0;
 }
 .page {
   position: absolute;
