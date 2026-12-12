@@ -19,14 +19,21 @@ import com.github.tvbox.osc.base.BaseActivity;
 import com.github.tvbox.osc.server.ControlManager;
 import com.github.tvbox.osc.server.RemoteServer;
 import com.github.tvbox.osc.ui.tv.QRCodeGen;
+import com.hjq.permissions.OnPermissionCallback;
+import com.hjq.permissions.Permission;
+import com.hjq.permissions.XXPermissions;
 import android.widget.Toast;
 import java.io.File;
 import java.io.BufferedReader;
 import java.io.InputStreamReader;
 import java.net.HttpURLConnection;
 import java.net.URL;
+import java.util.List;
 import org.json.JSONObject;
 
+/**
+ * 电视端文件传输页：展示二维码与已接收文件，依赖局域网 RemoteServer 落盘到 TVBox/Transfer。
+ */
 public class TransferActivity extends BaseActivity {
     private LinearLayout fileList;
     private String address;
@@ -50,7 +57,35 @@ public class TransferActivity extends BaseActivity {
         String page = address + "transfer.html";
         addressView.setText("手机或电脑扫描二维码，或访问：\n" + page);
         qr.setImageBitmap(QRCodeGen.generateBitmap(page, 420, 420));
+        // 无存储权限时网页上传会“进度满了但落盘失败”，进页就申请
+        ensureStoragePermission();
         loadFiles();
+    }
+
+    /** 申请读写外部存储，保证 TVBox/Transfer 可创建、可写入。 */
+    private void ensureStoragePermission() {
+        if (XXPermissions.isGranted(this, Permission.Group.STORAGE)) return;
+        XXPermissions.with(this)
+                .permission(Permission.Group.STORAGE)
+                .request(new OnPermissionCallback() {
+                    @Override
+                    public void onGranted(List<String> permissions, boolean all) {
+                        if (all) {
+                            RemoteServer.getTransferDirectory();
+                            loadFiles();
+                        }
+                    }
+
+                    @Override
+                    public void onDenied(List<String> permissions, boolean never) {
+                        Toast.makeText(TransferActivity.this,
+                                never ? "请在系统设置中开启存储权限，否则无法接收文件" : "未授予存储权限，网页上传可能失败",
+                                Toast.LENGTH_LONG).show();
+                        if (never) {
+                            XXPermissions.startPermissionActivity(TransferActivity.this, permissions);
+                        }
+                    }
+                });
     }
 
     @Override protected void onResume() { super.onResume(); handler.post(refresh); handler.post(progressRefresh); }
