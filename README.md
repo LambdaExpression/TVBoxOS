@@ -1,38 +1,93 @@
-<<<<<<<<<<<<<<json接口示例>>>>>>>>>>>>>
-# TVBox
+# TVBoxOS
 
-=== Source Code - Editing the app default settings ===
+面向 **Android 电视 / 盒子**（也兼顾部分手机）的影视聚合播放器：按订阅配置加载站点与爬虫包，浏览、搜索、收藏、直播，并在本地用 IJK / Exo 等播放器播放。
 
-    //searchable:搜索开关	        0:关闭 1:启用
-    //filterable:首页可选	        0:否 1:是
-    //playerType:播放器类型	        0:系统 1:IJK 2:EXO
-    //采集接口类型		        0:xml 1:json 3:jar 4:remote
-    //parses解析类型		        0:嗅探,自带播放器 1:解析,返回直链
-    //直播参数说明                   ua:用户自定义ua epg:节目网址 logo:台标网址
-    
-    {
-	"spider": "./your.jar",
-	"wallpaper": "./api/img",
-	"sites": [],
-	"parses": [],
-	"hosts": [
-		"cache.ott.ystenlive.itv.cmvideo.cn=base-v4-free-mghy.e.cdn.chinamobile.com",
-		"cache.ott.bestlive.itv.cmvideo.cn=ip"
-	],
-	"lives": [],
-	"rules": [],
-	"doh": [
-		{
-			"name": "騰訊",
-			"url": "https://doh.pub/dns-query"
-		},
-		{
-			"name": "阿里",
-			"url": "https://dns.alidns.com/dns-query"
-		},
-		{
-			"name": "360",
-			"url": "https://doh.360.cn/dns-query"
-		}
-	]
-    }
+本仓库在 [q215613905/TVBoxOS](https://github.com/q215613905/TVBoxOS) 之上继续维护，偏重 **播放体验、局域网辅助、可观测性与可打包性**。上游能力大体保留；下文「与原版的不同」列出本仓相对原版的主要增量（以近期 `main` 为准，随版本更新节持续维护）。
+
+> 本软件只提供聚合展示，资源来自网络；不参与制作、上传、存储、下载。仅供学习参考，请于安装后 24 小时内删除。  
+> 打包分发请保留出处：  
+> [CatVodTVOfficial/TVBoxOSC](https://github.com/CatVodTVOfficial/TVBoxOSC) · [q215613905/TVBoxOS](https://github.com/q215613905/TVBoxOS) · [LambdaExpression/TVBoxOS](https://github.com/LambdaExpression/TVBoxOS)
+
+## 应用能做什么
+
+- 加载远程 / 本地订阅（站点、解析、直播、DNS over HTTPS 等）
+- 首页分类、搜索、详情、多线路选集与播放
+- 收藏、历史；直播与部分听书 / 音乐场景
+- 局域网推送、DLNA / 附近 TVBox；本仓另有 **文件传输**、**运行日志** 等辅助能力
+- 设置中可调播放器、缓存、画面增强、去广告等（具体项以 App 内设置为准）
+
+配置 JSON 字段说明与示例见 [docs/json-config-example.md](docs/json-config-example.md)。
+
+## 与原版的不同
+
+相对 [q215613905/TVBoxOS](https://github.com/q215613905/TVBoxOS)，本仓主要增强包括：
+
+| 方向 | 说明 |
+|------|------|
+| 开箱体验 | 首次可走内置订阅与爬虫包；配置地址失败仍尽量进首页；后台新配置常留到下次启动再切换，减少中途换源 |
+| 播放与缓存 | Exo 点播磁盘缓存（容量可选）、未知总长度时仍尽量缓存；暂停 / 开播等待声音就绪、恢复动画；已看片段短距回拖等 |
+| 画面 | 设置与播放栏「画面增强」（默认 / 偏亮 / 夜景 / 鲜艳 / 自定义） |
+| 网盘 | 设置内网盘登录独立页；打不开外部浏览器时可用扫码兜底 |
+| 局域网 | 电视 / 盒子上「文件传输」：手机扫码上传到 `TVBox/Transfer`；局域网页与设置可看运行日志 |
+| 可观测 | 应用内保留最近运行日志（含异常栈）；POST 等失败路径尽量可追查 |
+| 工程 | `main` 推送自动多渠道打包发布；提供 Docker 打包脚本，本机可不装完整 Android 工具链 |
+
+原版本身的站点生态、爬虫 / JAR、解析与直播等主流程仍在；本仓不替代原版，而是同一产品线上的维护分支。
+
+## 构建与发布
+
+- 日常开发可用 Android Studio / Gradle；也可用仓库内 Docker 打包脚本出 APK。
+- 推送到 `main`（且未仅改 `.github/**`）时，GitHub Actions 会打多渠道包并发布到 [Releases](https://github.com/LambdaExpression/TVBoxOS/releases)。Release 标题一般即关于页展示的版本号。
+
+## 版本更新
+
+> **约定**：每次有用户可见行为或对外行为变化的提交，须在本节 **最上方** 追加条目（`feat` / `fix` / `update` / `chore`），新版本在上、旧版本在下。由 Agent 规则强制提醒，见 `.cursor/rules/readme-version-changelog.mdc` 与 `AGENTS.md`。
+
+### v2026.12.12
+
+#### fix:
+
+- 局域网文件传输：上传进度走完后列表仍为空；服务端落盘失败不再假成功，网页校验结果并补齐空 MIME，进入传输页申请存储权限。
+
+#### update:
+
+- 运行日志收录异常完整栈，并桥接 `System.err` 上的 `printStackTrace`；启动与 `BaseActivity` 捕获写入运行日志。
+
+### v2026.12.08
+
+#### feat:
+
+- 画面增强：设置与播放控制栏入口；预设默认 / 偏亮 / 夜景 / 鲜艳 / 自定义（ColorMatrix）。
+- 网盘登录：打不开夸克等外部浏览器时弹出扫码二维码兜底。
+
+#### fix:
+
+- 画面增强在低 API 上的编译与自定义对话框资源引用问题。
+- 网盘扫码成功时只关闭本应用二维码窗。
+
+#### update:
+
+- 暂停再播增加短时音量渐入；设置增加恢复动画开关（默认开）。
+- 画面增强未配置时默认夜景；夜景亮度 / 对比度微调。
+
+### v2026.11
+
+#### feat:
+
+- Exo 点播磁盘缓存（容量可选）、缓存用量展示与清空；去广告与 Exo 缓存默认开启（未手动改过时）。
+- 设置内网盘登录独立页；分类列表可指定站点请求。
+- 运行日志（设置页 + 局域网页）；内置订阅兜底进首页。
+- Docker 容器打包脚本；推送 `main` 自动多渠道 Release。
+
+#### update:
+
+- 首次 / 暂停后再播等待声音就绪（Exo）；点播代理无总长度时仍写入已读缓存。
+- 弹幕默认关闭（未手动改过时）；首页与配置加载时序优化（先出壳、后台换配置等）。
+
+#### fix:
+
+- 爬虫包更新时拷贝再加载，避免用中被删导致空数据；图片加载与清除缓存的提示 / 防重复点击等。
+
+---
+
+更细的提交说明以 `git log` 与 GitHub Releases 为准；本节只保留面向使用者的摘要。
