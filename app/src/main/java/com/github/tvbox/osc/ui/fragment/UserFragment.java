@@ -34,6 +34,7 @@ import com.github.tvbox.osc.ui.activity.TransferActivity;
 import com.github.tvbox.osc.ui.adapter.HomeHotVodAdapter;
 import com.github.tvbox.osc.util.FastClickCheckUtil;
 import com.github.tvbox.osc.util.HawkConfig;
+import com.github.tvbox.osc.util.HomeContentSign;
 import com.github.tvbox.osc.util.ImgUtil;
 import com.github.tvbox.osc.util.LOG;
 import com.github.tvbox.osc.util.ScreenUtils;
@@ -127,8 +128,25 @@ public class UserFragment extends BaseLazyFragment implements View.OnClickListen
                     vod.note = "上次看到" + vodInfo.playNote;
                 vodList.add(vod);
             }
-            homeHotVodAdapter.setNewData(vodList);
+            replaceHotVodIfChanged(vodList);
         }
+    }
+
+    /**
+     * 主页推荐列表内容未变时不 setNewData，避免加载完成后整行闪一下。
+     *
+     * @param videos 新列表，可为 null（当成清空）
+     */
+    private void replaceHotVodIfChanged(List<Movie.Video> videos) {
+        if (homeHotVodAdapter == null) {
+            return;
+        }
+        List<Movie.Video> next = videos == null ? new ArrayList<Movie.Video>() : videos;
+        if (HomeContentSign.sameVideoList(homeHotVodAdapter.getData(), next)) {
+            LOG.i("echo-home-hot-skip-same");
+            return;
+        }
+        homeHotVodAdapter.setNewData(next);
     }
 
     @Override
@@ -291,7 +309,7 @@ public class UserFragment extends BaseLazyFragment implements View.OnClickListen
     private void initHomeHotVod(HomeHotVodAdapter adapter) {
         if (Hawk.get(HawkConfig.HOME_REC, HawkConfig.DEFAULT_HOME_REC) == 1) {
             if (homeSourceRec != null) {
-                adapter.setNewData(homeSourceRec);
+                replaceHotVodIfChanged(homeSourceRec);
                 return;
             }
         } else if (Hawk.get(HawkConfig.HOME_REC, HawkConfig.DEFAULT_HOME_REC) == 2) {
@@ -319,7 +337,7 @@ public class UserFragment extends BaseLazyFragment implements View.OnClickListen
             if (!TextUtils.isEmpty(cachedSnapshot)) {
                 ArrayList<Movie.Video> hotMovies = loadHots(cachedSnapshot);
                 if (!hotMovies.isEmpty()) {
-                    adapter.setNewData(hotMovies);
+                    replaceHotVodIfChanged(hotMovies);
                     shownCache = true;
                 }
             }
@@ -354,9 +372,7 @@ public class UserFragment extends BaseLazyFragment implements View.OnClickListen
                             mActivity.runOnUiThread(new Runnable() {
                                 @Override
                                 public void run() {
-                                    if (homeHotVodAdapter != null) {
-                                        homeHotVodAdapter.setNewData(movies);
-                                    }
+                                    replaceHotVodIfChanged(movies);
                                 }
                             });
                         }

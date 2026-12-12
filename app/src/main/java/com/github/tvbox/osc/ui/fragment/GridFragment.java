@@ -33,6 +33,7 @@ import com.github.tvbox.osc.ui.dialog.GridFilterDialog;
 import com.github.tvbox.osc.ui.tv.widget.LoadMoreView;
 import com.github.tvbox.osc.util.FastClickCheckUtil;
 import com.github.tvbox.osc.util.HawkConfig;
+import com.github.tvbox.osc.util.HomeContentSign;
 import com.github.tvbox.osc.util.ImgUtil;
 import com.github.tvbox.osc.util.LOG;
 import com.github.tvbox.osc.viewmodel.SourceViewModel;
@@ -72,6 +73,8 @@ public class GridFragment extends BaseLazyFragment {
     private boolean isLoad = false;
     private boolean isRequesting = false;
     private boolean hasActionItems = false;
+    /** 当前层已上屏片单指纹；再次到达且内容相同则不 setNewData，避免闪烁。 */
+    private String shownListSign = "";
     private boolean isTop = true;
     private View focusedView = null;
     private float pullRefreshStartX;
@@ -92,6 +95,8 @@ public class GridFragment extends BaseLazyFragment {
         public boolean isLoad = false;
         public boolean hasActionItems = false;
         public View focusedView= null;
+        /** 这一层已显示片单的内容指纹，返回上层时一并恢复。 */
+        public String listSign = "";
     }
     Stack<GridInfo> mGrids = new Stack<GridInfo>(); //ui栈
 
@@ -179,6 +184,7 @@ public class GridFragment extends BaseLazyFragment {
         info.isLoad = this.isLoad;
         info.hasActionItems = this.hasActionItems;
         info.focusedView = this.focusedView;
+        info.listSign = this.shownListSign;
         this.mGrids.push(info);
     }
     // 丢弃当前页面，将页面还原成上一个保存的页面
@@ -203,6 +209,7 @@ public class GridFragment extends BaseLazyFragment {
         this.isLoad = info.isLoad;
         this.hasActionItems = info.hasActionItems;
         this.focusedView = info.focusedView;
+        this.shownListSign = info.listSign == null ? "" : info.listSign;
         this.mGridView.setVisibility(View.VISIBLE);
 //        if(this.focusedView != null){ this.focusedView.requestFocus(); }
         if(mGridView != null) mGridView.requestFocus();
@@ -234,6 +241,7 @@ public class GridFragment extends BaseLazyFragment {
         this.page =1;
         this.maxPage =1;
         this.isLoad = false;
+        this.shownListSign = "";
     }
 
     private void initView() {
@@ -435,7 +443,14 @@ public class GridFragment extends BaseLazyFragment {
                         showSuccess();
                         isLoad = true;
                         hasActionItems = hasActionVideo(absXml.movie.videoList);
-                        gridAdapter.setNewData(absXml.movie.videoList);
+                        String listSign = HomeContentSign.videoList(absXml.movie.videoList);
+                        // 下拉刷新或重复回调若内容没变，保留现有格子，避免片单加载完再闪。
+                        if (!listSign.equals(shownListSign)) {
+                            shownListSign = listSign;
+                            gridAdapter.setNewData(absXml.movie.videoList);
+                        } else {
+                            LOG.i("echo-grid-skip-same");
+                        }
                     } else {
                         hasActionItems = hasActionItems || hasActionVideo(absXml.movie.videoList);
                         gridAdapter.addData(absXml.movie.videoList);

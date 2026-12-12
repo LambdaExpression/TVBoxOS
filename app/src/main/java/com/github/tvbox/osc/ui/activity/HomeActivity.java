@@ -57,6 +57,7 @@ import com.github.tvbox.osc.util.DefaultConfig;
 import com.github.tvbox.osc.util.FastClickCheckUtil;
 import com.github.tvbox.osc.util.FileUtils;
 import com.github.tvbox.osc.util.HawkConfig;
+import com.github.tvbox.osc.util.HomeContentSign;
 import com.github.tvbox.osc.util.LOG;
 import com.github.tvbox.osc.util.MD5;
 import com.github.tvbox.osc.viewmodel.SourceViewModel;
@@ -182,6 +183,8 @@ public class HomeActivity extends BaseActivity {
         this.sortAdapter = new SortAdapter();
         this.mGridView.setLayoutManager(new V7LinearLayoutManager(this.mContext, 0, false));
         this.mGridView.setSpacingWithMargins(0, AutoSizeUtils.dp2px(this.mContext, 10.0f));
+        // 分类 tag 变更时关掉默认动画，减少 remove/insert 带来的闪烁感。
+        this.mGridView.setItemAnimator(null);
         this.mGridView.setAdapter(this.sortAdapter);
         sortAdapter.registerAdapterDataObserver(new RecyclerView.AdapterDataObserver() {
             @Override
@@ -332,8 +335,10 @@ public class HomeActivity extends BaseActivity {
     private boolean skipNextUpdate = false;
     /** 缓存已经先显示，还在等这一轮网络结果。 */
     private boolean homeSortAwaitingRefresh = false;
-    /** 当前已经画出来的分类和推荐，内容没变就不再重建页面。 */
+    /** 当前已经画出来的分类+推荐全量指纹，全同则整页都不动。 */
     private String shownHomeSortSign = "";
+    /** 仅分类栏指纹。推荐变了但分类没变时，只改推荐、不动顶栏 tag。 */
+    private String shownHomeClassesSign = "";
 
     private void initViewModel() {
         sourceViewModel = new ViewModelProvider(this).get(SourceViewModel.class);
@@ -356,15 +361,27 @@ public class HomeActivity extends BaseActivity {
                 if (absXml != null && absXml.sourceKey != null && loadingSourceKey != null && !loadingSourceKey.equals(absXml.sourceKey)) {
                     return;
                 }
-                String sign = homeSortSign(absXml);
-                if (homeSortAwaitingRefresh && absXml != null && !absXml.fromCache && sign.equals(shownHomeSortSign)) {
-                    finishHomeSortRefresh();
+                String classesSign = HomeContentSign.classes(absXml);
+                String sign = HomeContentSign.sortXml(absXml);
+                // 分类+推荐全同：顶栏站名、tag、主页都不要动。
+                if (absXml != null
+                        && pageAdapter != null
+                        && !TextUtils.isEmpty(shownHomeSortSign)
+                        && sign.equals(shownHomeSortSign)) {
+                    markHomeSortSettled(absXml.fromCache);
+                    LOG.i("echo-home-sort-skip-same");
                     return;
                 }
-                // 早到的本地缓存和稍后 getSort 再次投递的同一份预览，不要整页拆掉重建。
-                if (absXml != null && absXml.fromCache && sign.equals(shownHomeSortSign) && hasCachedHomeTagsOnScreen()) {
-                    homeSortAwaitingRefresh = true;
-                    homeSortLoading = false;
+                // 分类没变、只有推荐变了：只改主页推荐，不要拆 tag / ViewPager。
+                if (absXml != null
+                        && pageAdapter != null
+                        && !TextUtils.isEmpty(shownHomeClassesSign)
+                        && classesSign.equals(shownHomeClassesSign)
+                        && hasCachedHomeTagsOnScreen()) {
+                    applyHomeRecVideos(absXml.videoList);
+                    shownHomeSortSign = sign;
+                    markHomeSortSettled(absXml.fromCache);
+                    LOG.i("echo-home-sort-classes-same-rec-only");
                     return;
                 }
                 SourceBean home = ApiConfig.get().getHomeSourceBean();
@@ -381,17 +398,48 @@ public class HomeActivity extends BaseActivity {
                 updateHomeRec(absXml);
                 if (home != null && home.getName() != null && !home.getName().isEmpty()) tvName.setText(home.getName());
                 tvName.clearAnimation();
+                shownHomeClassesSign = classesSign;
                 shownHomeSortSign = sign;
                 previousHomeName = null;
                 previousHomeSource = null;
-                if (absXml != null && absXml.fromCache) {
-                    homeSortAwaitingRefresh = true;
-                    homeSortLoading = false;
-                    return;
-                }
-                finishHomeSortRefresh();
+                markHomeSortSettled(absXml != null && absXml.fromCache);
             }
         });
+    }
+
+    /**
+     * 本轮 sort 结果已落地：缓存则继续等网络，网络则结束闪动状态。
+     *
+     * @param fromCache 是否来自本地预览
+     */
+    private void markHomeSortSettled(boolean fromCache) {
+        if (fromCache) {
+            homeSortAwaitingRefresh = true;
+            homeSortLoading = false;
+            return;
+        }
+        finishHomeSortRefresh();
+    }
+
+    /**
+     * 只更新主页推荐列表；列表内容不变则不动 Adapter。
+     *
+     * @param videos 新推荐，可为 null
+     */
+    private void applyHomeRecVideos(List<Movie.Video> videos) {
+        if (Hawk.get(HawkConfig.HOME_REC, HawkConfig.DEFAULT_HOME_REC) != 1) {
+            return;
+        }
+        if (UserFragment.homeHotVodAdapter == null) {
+            return;
+        }
+        List<Movie.Video> next = videos == null ? new ArrayList<Movie.Video>() : videos;
+        if (HomeContentSign.sameVideoList(UserFragment.homeHotVodAdapter.getData(), next)) {
+            LOG.i("echo-home-rec-skip-same");
+            return;
+        }
+        UserFragment.homeHotVodAdapter.setNewData(next);
+        LOG.i("echo-home-rec-updated");
     }
 
     /**
@@ -406,52 +454,6 @@ public class HomeActivity extends BaseActivity {
         if (tvName != null) {
             tvName.clearAnimation();
         }
-    }
-
-    /**
-     * 用分类和推荐片单拼一个比较串。网络结果和当前画面一致时不重建。
-     */
-    private String homeSortSign(AbsSortXml absXml) {
-        if (absXml == null) {
-            return "";
-        }
-        StringBuilder builder = new StringBuilder();
-        if (absXml.classes != null && absXml.classes.sortList != null) {
-            for (MovieSort.SortData sort : absXml.classes.sortList) {
-                if (sort == null) {
-                    continue;
-                }
-                builder.append(sort.id).append('\u0001').append(sort.name);
-                if (sort.filters != null) {
-                    for (MovieSort.SortFilter filter : sort.filters) {
-                        if (filter == null) {
-                            continue;
-                        }
-                        builder.append('\u0002').append(filter.key).append('=').append(filter.name);
-                        for (MovieSort.FilterOption option : filter.options()) {
-                            if (option == null) {
-                                continue;
-                            }
-                            builder.append('\u0002').append(option.name).append('>').append(option.value);
-                        }
-                    }
-                }
-                builder.append('\n');
-            }
-        }
-        builder.append('|');
-        if (absXml.videoList != null) {
-            for (Movie.Video video : absXml.videoList) {
-                if (video == null) {
-                    continue;
-                }
-                builder.append(video.id).append('\u0001')
-                        .append(video.name).append('\u0001')
-                        .append(video.pic).append('\u0001')
-                        .append(video.note).append('\n');
-            }
-        }
-        return builder.toString();
     }
 
     private boolean dataInitOk = false;
@@ -695,11 +697,16 @@ public class HomeActivity extends BaseActivity {
         homeSortPending = true;
         homeSortLoading = keepCurrentContent;
         if (keepCurrentContent && home != null && home.getName() != null && !home.getName().isEmpty()) {
-            previousHomeName = tvName.getText() == null ? null : tvName.getText().toString();
-            tvName.setText(home.getName());
+            CharSequence cur = tvName.getText();
+            String nextName = home.getName();
+            // 站名没变就别 setText，避免顶栏「片单/站名」跟着抖一下。
+            if (cur == null || !nextName.contentEquals(cur)) {
+                previousHomeName = cur == null ? null : cur.toString();
+                tvName.setText(nextName);
+            }
         }
-        // 首页已经打开时，分类还在拉也不要把标题打成一直闪，避免看起来仍在转圈。
-        if (!homeShellShown || keepCurrentContent) {
+        // 后台刷新（保留当前画面）时不要闪站名；只有真正冷加载才用闪动表示进度。
+        if (!keepCurrentContent && !homeShellShown) {
             tvNameAnimation();
         }
         if (home == null) {
@@ -751,6 +758,9 @@ public class HomeActivity extends BaseActivity {
         sortChange = false;
         sortFocusView = null;
         currentView = null;
+        // 页面拆掉后旧指纹作废，否则下一轮同内容会被误判成「已显示」而跳过重建。
+        shownHomeSortSign = "";
+        shownHomeClassesSign = "";
         if (pageAdapter != null) {
             mViewPager.setAdapter(null);
             pageAdapter.removeAll();
@@ -765,6 +775,11 @@ public class HomeActivity extends BaseActivity {
             newSortData = new ArrayList<>();
         }
         List<MovieSort.SortData> oldSortData = sortAdapter.getData();
+        // 顶栏 tag 内容完全一致时不要 remove+insert，否则会整条闪一下。
+        if (HomeContentSign.sortList(oldSortData).equals(HomeContentSign.sortList(newSortData))) {
+            LOG.i("echo-home-tags-skip-same");
+            return;
+        }
         if (oldSortData.isEmpty()
                 || newSortData.isEmpty()
                 || oldSortData.get(0) == null
@@ -1070,6 +1085,9 @@ public class HomeActivity extends BaseActivity {
 
     private void refreshHomeSort() {
         refreshHomeRec = true;
+        // 主动刷新时丢掉旧指纹，否则同内容会被跳过，主页推荐已清空却补不回来。
+        shownHomeSortSign = "";
+        shownHomeClassesSign = "";
         if (UserFragment.homeHotVodAdapter != null) {
             UserFragment.homeHotVodAdapter.setNewData(new ArrayList<Movie.Video>());
         }
@@ -1083,9 +1101,8 @@ public class HomeActivity extends BaseActivity {
     private void updateHomeRec(AbsSortXml absXml) {
         if (!refreshHomeRec) return;
         refreshHomeRec = false;
-        if (Hawk.get(HawkConfig.HOME_REC, HawkConfig.DEFAULT_HOME_REC) != 1) return;
-        if (absXml == null || absXml.videoList == null || UserFragment.homeHotVodAdapter == null) return;
-        UserFragment.homeHotVodAdapter.setNewData(absXml.videoList);
+        if (absXml == null) return;
+        applyHomeRecVideos(absXml.videoList);
     }
 
     private void refreshHome(final boolean restart)
