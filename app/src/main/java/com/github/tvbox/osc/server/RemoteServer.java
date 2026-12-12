@@ -270,23 +270,8 @@ public class RemoteServer extends NanoHTTPD {
                         catch (Throwable ignored) { transferProgress = 0; }
                         return NanoHTTPD.newFixedLengthResponse(Response.Status.OK, NanoHTTPD.MIME_PLAINTEXT, "OK");
                     } else if (fileName.equals("/transfer/upload")) {
-                        String name = safeTransferName(params.get("name"));
-                        for (String k : files.keySet()) {
-                            if ("file".equals(k) || k.startsWith("files-")) {
-                                String tmpFile = files.get(k);
-                                File tmp = new File(tmpFile);
-                                if (!name.isEmpty() && tmp.exists()) {
-                                    synchronized (RemoteServer.class) {
-                                        File target = uniqueTransferFile(name);
-                                        target.createNewFile();
-                                        FileUtils.copyFile(tmp, target);
-                                    }
-                                    transferProgress = 100;
-                                }
-                                if (tmp.exists()) tmp.delete();
-                            }
-                        }
-                        return NanoHTTPD.newFixedLengthResponse(NanoHTTPD.Response.Status.OK, NanoHTTPD.MIME_PLAINTEXT, "OK");
+                        // 单独处理：失败必须把原因回给网页，不能像下面大 catch 一样假成功。
+                        return handleTransferUpload(params, files);
                     } else if (fileName.equals("/transfer/delete")) {
                         String name = safeTransferName(params.get("name"));
                         if (!name.isEmpty()) {
@@ -347,6 +332,7 @@ public class RemoteServer extends NanoHTTPD {
                         return NanoHTTPD.newFixedLengthResponse(NanoHTTPD.Response.Status.OK, NanoHTTPD.MIME_PLAINTEXT, "OK");
                     }
                 } catch (Throwable th) {
+                    LOG.e("RemoteServer.POST", th);
                     return NanoHTTPD.newFixedLengthResponse(NanoHTTPD.Response.Status.OK, NanoHTTPD.MIME_PLAINTEXT, "OK");
                 }
             }
@@ -355,9 +341,110 @@ public class RemoteServer extends NanoHTTPD {
         return getRequestList.get(0).doResponse(session, "", null, null);
     }
 
+    /**
+     * 接收网页端传到 TVBox/Transfer 的文件。
+     * NanoHTTPD 只有带 Content-Type 的 multipart 字段才会进 files；网页侧需显式带类型。
+     * 失败返回 JSON 错误，避免进度条走完却假成功、列表仍空。
+     */
+    private Response handleTransferUpload(Map<String, String> params, Map<String, String> files) {
+        JsonObject result = new JsonObject();
+        if (files == null || files.isEmpty()) {
+            LOG.e("transfer/upload: files map empty, multipart 可能未识别为文件字段");
+            result.addProperty("ok", false);
+            result.addProperty("error", "未收到文件内容，请重试或换浏览器");
+            return NanoHTTPD.newFixedLengthResponse(Response.Status.BAD_REQUEST, "application/json; charset=utf-8", result.toString());
+        }
+        String preferredName = safeTransferName(params != null ? params.get("name") : null);
+        int saved = 0;
+        String lastName = "";
+        try {
+            File dir = getTransferDirectory();
+            if (dir == null || !dir.exists() || !dir.isDirectory()) {
+                result.addProperty("ok", false);
+                result.addProperty("error", "无法创建目录 TVBox/Transfer，请先授予存储权限");
+                return NanoHTTPD.newFixedLengthResponse(Response.Status.INTERNAL_ERROR, "application/json; charset=utf-8", result.toString());
+            }
+            if (!dir.canWrite()) {
+                result.addProperty("ok", false);
+                result.addProperty("error", "目录不可写，请授予存储权限后重试");
+                return NanoHTTPD.newFixedLengthResponse(Response.Status.INTERNAL_ERROR, "application/json; charset=utf-8", result.toString());
+            }
+            for (Map.Entry<String, String> entry : files.entrySet()) {
+                String key = entry.getKey();
+                // NanoHTTPD 非文件字段占位，跳过
+                if ("postData".equals(key) || "content".equals(key)) continue;
+                String tmpPath = entry.getValue();
+                if (TextUtils.isEmpty(tmpPath)) continue;
+                File tmp = new File(tmpPath);
+                if (!tmp.exists() || !tmp.isFile()) {
+                    LOG.e("transfer/upload: temp missing key=" + key + " path=" + tmpPath);
+                    continue;
+                }
+                // 优先用显式 name，其次用 multipart 自带的原始文件名（与 /upload 一致）
+                String name = preferredName;
+                if (name.isEmpty() && params != null) {
+                    name = safeTransferName(params.get(key));
+                }
+                if (name.isEmpty()) name = safeTransferName("upload.bin");
+                File target;
+                synchronized (RemoteServer.class) {
+                    target = uniqueTransferFile(name);
+                    File parent = target.getParentFile();
+                    if (parent != null && !parent.exists() && !parent.mkdirs()) {
+                        throw new IOException("mkdir failed: " + parent.getAbsolutePath());
+                    }
+                    FileUtils.copyFile(tmp, target);
+                    if (!target.exists() || (target.length() <= 0 && tmp.length() > 0)) {
+                        throw new IOException("copy failed: " + target.getAbsolutePath());
+                    }
+                }
+                lastName = target.getName();
+                transferProgressName = lastName;
+                transferProgress = 100;
+                saved++;
+                if (tmp.exists()) {
+                    //noinspection ResultOfMethodCallIgnored
+                    tmp.delete();
+                }
+            }
+            if (saved <= 0) {
+                result.addProperty("ok", false);
+                result.addProperty("error", "没有可保存的文件");
+                return NanoHTTPD.newFixedLengthResponse(Response.Status.BAD_REQUEST, "application/json; charset=utf-8", result.toString());
+            }
+            result.addProperty("ok", true);
+            result.addProperty("name", lastName);
+            result.addProperty("saved", saved);
+            return NanoHTTPD.newFixedLengthResponse(Response.Status.OK, "application/json; charset=utf-8", result.toString());
+        } catch (Throwable th) {
+            LOG.e("transfer/upload", th);
+            result.addProperty("ok", false);
+            result.addProperty("error", th.getMessage() == null ? "保存失败" : th.getMessage());
+            return NanoHTTPD.newFixedLengthResponse(Response.Status.INTERNAL_ERROR, "application/json; charset=utf-8", result.toString());
+        }
+    }
+
+    /**
+     * 局域网文件传输落盘目录：外部存储 TVBox/Transfer。
+     * mkdirs 失败时打日志，调用方应检查返回目录是否可写。
+     */
     public static File getTransferDirectory() {
-        File dir = new File(Environment.getExternalStorageDirectory(), "TVBox/Transfer");
-        if (!dir.exists()) dir.mkdirs();
+        File storage = Environment.getExternalStorageDirectory();
+        if (storage == null) {
+            LOG.e("transfer: ExternalStorageDirectory is null");
+            File fallback = App.getInstance().getExternalFilesDir("Transfer");
+            if (fallback != null && !fallback.exists()) {
+                //noinspection ResultOfMethodCallIgnored
+                fallback.mkdirs();
+            }
+            return fallback != null ? fallback : App.getInstance().getFilesDir();
+        }
+        File dir = new File(storage, "TVBox/Transfer");
+        if (!dir.exists()) {
+            if (!dir.mkdirs()) {
+                LOG.e("transfer: mkdirs failed " + dir.getAbsolutePath());
+            }
+        }
         return dir;
     }
 
