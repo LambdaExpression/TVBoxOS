@@ -11,7 +11,7 @@ import xyz.doikki.videoplayer.controller.MediaPlayerControl;
 
 /**
  * 动态画面增强：播放中低频截取缩略帧，按明暗/反差算出目标亮度与对比度，
- * 经 EMA 平滑后套到 TextureView ColorMatrix。弱/中/强只缩放增益。
+ * 经 EMA 平滑并限制单次步长后套到 TextureView ColorMatrix。弱/中/强只缩放增益。
  */
 public final class VideoDynamicColorController {
     /** 采样间隔，兼顾跟手与盒子性能。 */
@@ -20,8 +20,8 @@ public final class VideoDynamicColorController {
     private static final int SAMPLE_WIDTH = 64;
     /** 缩略图高。 */
     private static final int SAMPLE_HEIGHT = 36;
-    /** EMA 系数：越大越跟手，越小越稳。 */
-    private static final float EMA_ALPHA = 0.28f;
+    /** EMA 系数：越大越跟手，越小越稳；偏稳以减轻可感知跳变。 */
+    private static final float EMA_ALPHA = 0.18f;
     /** 目标平均亮度（0～1），暗于此时提亮、亮于此时压亮。 */
     private static final float TARGET_LUMA = 0.42f;
     /** 目标反差（近似标准差），低于此时抬对比。 */
@@ -30,6 +30,10 @@ public final class VideoDynamicColorController {
     private static final float BASE_BRIGHTNESS_RANGE = 0.12f;
     /** 中档对比度相对 1.0 的最大偏移。 */
     private static final float BASE_CONTRAST_DELTA = 0.12f;
+    /** 单次采样亮度最大变化量，避免场景突变时肉眼闪一下。 */
+    private static final float MAX_BRIGHTNESS_STEP = 0.012f;
+    /** 单次采样对比度最大变化量。 */
+    private static final float MAX_CONTRAST_STEP = 0.012f;
 
     private static final VideoDynamicColorController INSTANCE = new VideoDynamicColorController();
 
@@ -40,11 +44,9 @@ public final class VideoDynamicColorController {
     private MediaPlayerControl player;
     /** 是否已安排循环采样。 */
     private boolean running;
-    /** EMA 亮度是否已有初值。 */
-    private boolean emaReady;
-    /** 平滑后的亮度偏移。 */
+    /** 平滑后的亮度偏移；初始 0，与中性矩阵一致。 */
     private float emaBrightness;
-    /** 平滑后的对比度。 */
+    /** 平滑后的对比度；初始 1.0，与中性矩阵一致。 */
     private float emaContrast = 1.0f;
 
     private final Runnable tickRunnable = new Runnable() {
@@ -125,7 +127,6 @@ public final class VideoDynamicColorController {
     public void release() {
         stop();
         player = null;
-        emaReady = false;
         emaBrightness = 0f;
         emaContrast = 1.0f;
     }
@@ -161,14 +162,9 @@ public final class VideoDynamicColorController {
             float gain = VideoColorHelper.dynamicLevelGain(VideoColorHelper.currentDynamicLevel());
             float targetBrightness = computeTargetBrightness(stats[0], gain);
             float targetContrast = computeTargetContrast(stats[1], gain);
-            if (!emaReady) {
-                emaBrightness = targetBrightness;
-                emaContrast = targetContrast;
-                emaReady = true;
-            } else {
-                emaBrightness = emaBrightness + EMA_ALPHA * (targetBrightness - emaBrightness);
-                emaContrast = emaContrast + EMA_ALPHA * (targetContrast - emaContrast);
-            }
+            // 首帧也从中性渐变逼近，禁止一步跳到目标，避免切入动态时闪一下
+            emaBrightness = stepToward(emaBrightness, targetBrightness, EMA_ALPHA, MAX_BRIGHTNESS_STEP);
+            emaContrast = stepToward(emaContrast, targetContrast, EMA_ALPHA, MAX_CONTRAST_STEP);
             control.setColorMatrix(VideoColorHelper.buildMatrix(
                     emaBrightness, emaContrast, 1.0f, 0f));
         } catch (Throwable t) {
@@ -245,6 +241,23 @@ public final class VideoDynamicColorController {
         double mean = sum / count;
         double variance = Math.max(0, sumSq / count - mean * mean);
         return new float[]{(float) mean, (float) Math.sqrt(variance)};
+    }
+
+    /**
+     * EMA 逼近目标，并把本轮变化量钳在 ±maxStep，避免场景突变时肉眼可见跳变。
+     *
+     * @param current 当前平滑值
+     * @param target  本轮目标
+     * @param alpha   EMA 系数（0～1）
+     * @param maxStep 单次最大绝对变化量，须 &gt; 0
+     * @return 本轮落地值
+     */
+    private static float stepToward(float current, float target, float alpha, float maxStep) {
+        float delta = alpha * (target - current);
+        if (maxStep > 0f) {
+            delta = clamp(delta, -maxStep, maxStep);
+        }
+        return current + delta;
     }
 
     private static float clamp(float value, float min, float max) {
